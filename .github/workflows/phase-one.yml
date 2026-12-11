@@ -38,7 +38,6 @@ jobs:
     env:
       DB_CONNECTION: mysql
       DB_HOST: 127.0.0.1
-      DB_PORT: ${{ job.services.mysql.ports[3306] }}
       DB_DATABASE: sms_test
       DB_USERNAME: sms_test
       DB_PASSWORD: isolated-test-only
@@ -53,3 +52,5 @@ jobs:
           coverage: none
       - run: composer install --prefer-dist --no-interaction --no-progress
       - run: composer test
+        env:
+          DB_PORT: ${{ job.services.mysql.ports['3306'] }}
