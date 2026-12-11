@@ -262,7 +262,7 @@ final class PhaseOneTest extends TestCase
     }
 
     #[DataProvider('presetRoles')]
-    public function test_every_role_preset_can_be_activated_and_sign_in_with_only_its_phase_one_grants(string $slug, bool $isAdmin): void
+    public function test_every_role_preset_can_be_activated_and_sign_in_with_its_exact_seeded_grants(string $slug, bool $isAdmin): void
     {
         $role = $this->school->roles()->where('slug', $slug)->firstOrFail();
         $this->assertTrue($role->is_system);
@@ -285,6 +285,7 @@ final class PhaseOneTest extends TestCase
         $this->getJson('/api/v1/me')->assertOk()
             ->assertJsonPath('data.id', $id)
             ->assertJsonPath('data.role_ids', [$role->id])
+            ->assertJsonPath('data.is_school_admin', $isAdmin)
             ->assertJsonPath('data.permissions', $grants);
         $this->patchJson('/api/v1/me', ['name' => 'Synthetic updated '.$role->name])->assertOk();
         foreach (['/users', '/roles', '/permissions', '/settings'] as $path) {

@@ -1,5 +1,7 @@
 <?php
 
+use App\Domain\Academics\AcademicResource;
+use App\Http\Controllers\Api\V1\AcademicsController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RolesController;
 use App\Http\Controllers\Api\V1\SettingsController;
@@ -22,4 +24,34 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
     Route::get('/permissions', [RolesController::class, 'permissions']);
     Route::get('/settings', [SettingsController::class, 'show']);
     Route::patch('/settings', [SettingsController::class, 'update']);
+    Route::prefix('academics')->group(function () {
+        $resource = implode('|', array_column(AcademicResource::cases(), 'value'));
+        $id = '[1-9][0-9]{0,17}';
+        Route::get('/', [AcademicsController::class, 'summary']);
+        Route::get('/staff-account-options', [AcademicsController::class, 'accountOptions']);
+        Route::post('/years/{id}/activate', [AcademicsController::class, 'activate'])->where('id', $id);
+        Route::post('/years/{id}/close', [AcademicsController::class, 'close'])->where('id', $id);
+        Route::get('/{resource}', [AcademicsController::class, 'index'])->where('resource', $resource);
+        Route::post('/{resource}', [AcademicsController::class, 'store'])->where('resource', $resource);
+        Route::get('/{resource}/{id}', [AcademicsController::class, 'show'])->where(['resource' => $resource, 'id' => $id]);
+        Route::patch('/{resource}/{id}', [AcademicsController::class, 'update'])->where(['resource' => $resource, 'id' => $id]);
+    });
+
+    // Preserve the endpoint names proposed in the technical handoff as exact aliases.
+    foreach ([
+        'academic-years' => AcademicResource::Years,
+        'classes' => AcademicResource::Classes,
+        'sections' => AcademicResource::Sections,
+        'subjects' => AcademicResource::Subjects,
+        'teacher-assignments' => AcademicResource::Assignments,
+        'academic-calendar' => AcademicResource::Holidays,
+    ] as $path => $resource) {
+        $id = '[1-9][0-9]{0,17}';
+        Route::get("/{$path}", [AcademicsController::class, 'index'])->defaults('resource', $resource->value);
+        Route::post("/{$path}", [AcademicsController::class, 'store'])->defaults('resource', $resource->value);
+        Route::get("/{$path}/{id}", [AcademicsController::class, 'show'])->where('id', $id)->defaults('resource', $resource->value);
+        Route::patch("/{$path}/{id}", [AcademicsController::class, 'update'])->where('id', $id)->defaults('resource', $resource->value);
+    }
+    Route::post('/academic-years/{id}/activate', [AcademicsController::class, 'activate'])->where('id', '[1-9][0-9]{0,17}');
+    Route::post('/academic-years/{id}/close', [AcademicsController::class, 'close'])->where('id', '[1-9][0-9]{0,17}');
 });

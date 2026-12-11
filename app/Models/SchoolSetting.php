@@ -10,5 +10,5 @@ final class SchoolSetting extends Model
 
     public $incrementing = false;
 
-    protected $fillable = ['timezone', 'currency'];
+    protected $fillable = ['timezone', 'currency', 'office_email', 'office_phone', 'office_address'];
 }

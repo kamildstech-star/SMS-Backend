@@ -13,6 +13,7 @@ final class SessionUserResource extends JsonResource
             'school_id' => $this->school_id,
             'school' => ['id' => $this->school->id, 'name' => $this->school->name],
             'permissions' => $this->resource->permissionNames(),
+            'is_school_admin' => $this->resource->isSchoolAdmin(),
         ]);
     }
 }

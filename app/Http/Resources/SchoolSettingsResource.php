@@ -13,6 +13,9 @@ final class SchoolSettingsResource extends JsonResource
             'school_name' => $request->user()->school()->value('name'),
             'timezone' => $this->timezone,
             'currency' => $this->currency,
+            'office_email' => $this->office_email,
+            'office_phone' => $this->office_phone,
+            'office_address' => $this->office_address,
         ];
     }
 }

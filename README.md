@@ -1,6 +1,6 @@
 # School Management System API
 
-Laravel 12 + Sanctum backend for the single-school, Phase 1 administrative workspace. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). This phase does not implement academic years, admissions, students, attendance, fees, or other Phase 2+ business modules.
+Laravel 12 + Sanctum backend for a single-school staff workspace with Phase 1 access control and Phase 2 academic configuration. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). Admissions, enrollment, attendance, fees and other Phase 3+ modules are not included.
 
 ## Local development (PHP 8.2 / Windows or Unix)
 
@@ -15,14 +15,20 @@ Requirements: PHP **8.2.12 or newer within the supported 8.x range** with requir
 
 The backend repository has no Node build. Configure a real SMTP mailer only in an authorized environment. `MAIL_MAILER=array` is intentionally non-delivering out of the box; it does not send reset email. For a temporary local-only demo with fictional accounts, use Laravel's local mail log or a local mail catcher. Treat reset links as secrets, do not paste them into chats or logs, and never use the log mailer in a shared or hosted instance.
 
+## Phase 2 · Academic setup
+
+On an existing Phase 1 installation, keep your .env and APP_KEY, run `composer install`, then run `php artisan migrate` to add academics and the School Admin capabilities. Do not recreate the database or first-admin account. For a fresh installation use the setup steps above.
+
+Sign in to the matching frontend and open **Academic setup**. Set up an academic year, an active term, a class offering and a section before activating a year. Future setup does not change the current-year default. Rollover and closure are separate; closed history is kept. A teaching assignment can use eligible staff without a login. For resource details and scheduling boundaries, see the [Phase 2 API guide](docs/phase-2-api.md) and [Phase 2 implementation notes](docs/phase-2-delivery.md).
+
 ## API and security
 
-The [OpenAPI document](docs/openapi.json) describes the Phase 1 paths, request fields and statuses. Initial logs, queues and private document metadata are supported; there is no public document route, upload, or serving of private paths. `storage/app/private` is not the web root.
+The [OpenAPI document](docs/openapi.json) describes the Phase 1–2 paths, request fields and statuses. Initial logs, queues and private document metadata are supported; there is no public document route, upload, or serving of private paths. `storage/app/private` is not the web root.
 
 - Auth uses Sanctum web session cookies on a same-origin reverse proxy. There are no API personal-access tokens, self-registration, or default credentials. The frontend fetches `GET /sanctum/csrf-cookie` and sends the decoded CSRF header for writes. Sessions expire after 60 idle minutes by default; no remember-me bypass is used. Production cookies are always Secure. A login-time password rehash is serialized with account credential changes.
-- Role capabilities are checked by server policies. User and role queries are scoped to the actor's school. The fixed School Admin role cannot be renamed or changed; all system preset names are fixed. Custom roles can be assigned or edited only within the actor's permissions. Deactivation, email/password changes and role reassignment invalidate existing database sessions and reset tokens. An older session cannot revive after re-activation. On a fresh seed, the School Admin gets the Phase 1 management permissions; all nine other presets are profile-only until explicitly delegated permissions or a later approved module.
+- Role capabilities are checked by server policies. User and role queries are scoped to the actor's school. The fixed School Admin role cannot be renamed or changed; all system preset names are fixed. Custom roles can be assigned or edited only within the actor's permissions. Deactivation, email/password changes and role reassignment invalidate existing database sessions and reset tokens. An older session cannot revive after re-activation. On a fresh seed, the School Admin gets foundation and academic configuration permissions; all nine other presets are profile-only until explicitly delegated permissions or a later approved module.
 - Recovering credentials uses rate-limited, expiring, single-use Laravel broker tokens and generic request responses. A successful reset revokes active sessions. Keep approved mail and do not expose reset traces.
-- Audits record successful significant account, role, settings and auth changes with actor, subject and generated request ID. They do not store passwords, tokens, or a copy of request payloads. Policy guards prevent changes across school boundaries; Phase 1 still has one school and is not a tenant subscription platform.
+- Audits record successful significant account, role, settings and auth changes with actor, subject and generated request ID. They do not store passwords, tokens, or a copy of request payloads. Policy guards prevent changes across school boundaries; The application still targets one school and is not a tenant subscription platform.
 - During deployment use HTTPS, `APP_DEBUG=false`, `APP_ENV=production`, secure HTTP-only same-site cookies and a trusted first-party origin. Proxy only the documented API/auth prefixes and serve Laravel from `public`. Use separate secrets and least-privilege database access. Configure and test session, queue, reset and mail settings in staging before production.
 
 ## Verification

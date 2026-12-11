@@ -150,7 +150,7 @@ final class AccessAdministration
             if (isset($input['school_name'])) {
                 $school->update(['name' => $input['school_name']]);
             }
-            $settings->update(Arr::only($input, ['timezone', 'currency']));
+            $settings->update(Arr::only($input, ['timezone', 'currency', 'office_email', 'office_phone', 'office_address']));
             if ($input !== []) {
                 Audit::record($school->id, $current->id, 'settings.updated', 'school', $school->id, [
                     'fields' => array_keys($input),

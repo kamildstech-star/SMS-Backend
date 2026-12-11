@@ -2,6 +2,7 @@
 
 namespace App\Domain\Access;
 
+use App\Domain\Academics\AcademicCatalog;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
@@ -20,6 +21,10 @@ final class AccessCatalog
         'roles.update' => 'Edit roles',
         'settings.view' => 'View global settings',
         'settings.update' => 'Edit global settings',
+        AcademicCatalog::VIEW => 'View academic configuration',
+        AcademicCatalog::MANAGE => 'Manage academic configuration',
+        AcademicCatalog::ACTIVATE => 'Activate academic year (School Admin only)',
+        AcademicCatalog::CLOSE => 'Close academic year (School Admin only)',
     ];
 
     public static function initialize(): School
