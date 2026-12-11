@@ -34,6 +34,8 @@ final class PhaseTwoRolloverConcurrencyTest extends TestCase
             'is_active' => true,
         ]);
         $actor->roles()->attach($school->roles()->where('slug', Role::ADMINISTRATOR)->value('id'));
+        // Model creation does not hydrate database defaults such as session_epoch.
+        $actor->refresh();
 
         $catalog = app(AcademicCatalog::class);
         $class = $catalog->save($actor, AcademicResource::Classes, null, ['code' => 'R4', 'name' => 'Synthetic Grade 4']);
