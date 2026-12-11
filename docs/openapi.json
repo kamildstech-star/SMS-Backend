@@ -1750,6 +1750,31 @@
               "minimum": 1,
               "maximum": 100
             }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Lifecycle status; current is the separate school current-year pointer.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "planned",
+                "open",
+                "closed",
+                "current"
+              ]
+            }
           }
         ]
       },
@@ -2029,6 +2054,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -2294,6 +2342,29 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
             }
           }
         ]
@@ -2574,6 +2645,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -2853,6 +2947,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -3118,6 +3235,29 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
             }
           }
         ]
@@ -3398,6 +3538,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -3663,6 +3826,29 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
             }
           }
         ]
@@ -3943,6 +4129,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -4222,6 +4431,29 @@
               "minimum": 1
             },
             "description": "Scope to this academic year."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
           }
         ]
       },
@@ -4487,6 +4719,29 @@
               "type": "integer",
               "minimum": 1,
               "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Literal substring of supported record labels or codes, applied before pagination.",
+            "schema": {
+              "type": "string",
+              "maxLength": 120
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "Filter by active state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
             }
           }
         ]

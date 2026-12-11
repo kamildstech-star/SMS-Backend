@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Academics\AcademicCatalog;
+use App\Domain\Academics\AcademicListFilters;
 use App\Domain\Academics\AcademicResource;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 final class AcademicsController
 {
@@ -21,13 +23,16 @@ final class AcademicsController
     public function index(Request $request): JsonResponse
     {
         $this->catalog->authorize($request->user());
+        $resource = $this->resource($request);
         $filters = $request->validate([
+            'q' => ['nullable', 'string', 'max:120'],
+            'status' => ['sometimes', 'required', 'string', Rule::in(AcademicListFilters::statuses($resource))],
             'year_id' => ['sometimes', 'required', 'integer', 'min:1'],
             'page' => ['sometimes', 'required', 'integer', 'between:1,1000000'],
             'per_page' => ['sometimes', 'required', 'integer', 'between:1,100'],
         ]);
 
-        return response()->json($this->catalog->page($request->user(), $this->resource($request), $filters));
+        return response()->json($this->catalog->page($request->user(), $resource, $filters));
     }
 
     public function accountOptions(Request $request): JsonResponse

@@ -49,6 +49,7 @@ final class AcademicCatalog
             $this->record('academic_years', $school, (int) $filters['year_id']);
             $query->where('year_id', (int) $filters['year_id']);
         }
+        AcademicListFilters::apply($query, $resource, $filters);
         if ($resource === AcademicResource::Years) {
             $query->orderByDesc('starts_on');
         }
@@ -135,7 +136,18 @@ final class AcademicCatalog
             } else {
                 $changes = array_filter($changes, fn ($value, string $key) => $value !== $before[$key], ARRAY_FILTER_USE_BOTH);
                 if ($changes !== []) {
+                    $currentYear = ($changes['is_active'] ?? true) === false
+                        && in_array($resource, [AcademicResource::Terms, AcademicResource::Sections], true)
+                        ? $this->currentYear($school->id) : null;
+                    // Only guard loss of a currently usable prerequisite. A legacy incomplete
+                    // year can still be repaired without editing unrelated records or cascading.
+                    $protected = $currentYear !== null && $merged['year_id'] === $currentYear
+                        && $this->yearHasActivePrerequisite($resource, $school->id, $currentYear);
                     $this->owned($table, $school->id)->where('id', $id)->update($changes + ['updated_at' => $now]);
+                    if ($protected) {
+                        abort_unless($this->yearHasActivePrerequisite($resource, $school->id, $currentYear), 409,
+                            'Keep an active term and class section in the current year. Configure a replacement first.');
+                    }
                     Audit::record($school->id, $current->id, 'academics.updated', $table, $id, ['fields' => array_keys($changes)]);
                 }
             }
@@ -153,19 +165,14 @@ final class AcademicCatalog
             $target = $this->record('academic_years', $school->id, $id);
             abort_if($target->status === 'closed', 409, 'A closed academic year cannot become current.');
             $previousId = $this->currentYear($school->id);
+            abort_unless($previousId === $id || $previousId === $expectedCurrent, 409,
+                'The current academic year changed. Reload and review the new year before confirming.');
+
+            // An explicit school configuration prerequisite, not a change in enrollment or business state.
+            abort_unless($this->integrity->yearReady($school->id, $id), 409, 'Set up an active term and class section before activating this year.');
             if ($previousId === $id) {
                 return $this->project(AcademicResource::Years, $target, $id);
             }
-            abort_unless($previousId === $expectedCurrent, 409, 'The current academic year changed. Reload and review the new year before confirming.');
-
-            // An explicit school configuration prerequisite, not a change in enrollment or business state.
-            $hasTerm = $this->owned('academic_terms', $school->id)->where('year_id', $id)->where('is_active', true)->exists();
-            $hasSection = DB::table('sections')
-                ->join('year_classes', 'year_classes.id', '=', 'sections.year_class_id')
-                ->join('classes', 'classes.id', '=', 'year_classes.class_id')
-                ->where('sections.school_id', $school->id)->where('sections.year_id', $id)
-                ->where('sections.is_active', true)->where('year_classes.is_active', true)->where('classes.is_active', true)->exists();
-            abort_unless($hasTerm && $hasSection, 409, 'Set up an active term and class section before activating this year.');
 
             $now = now();
             if ($previousId === null) {
@@ -200,6 +207,13 @@ final class AcademicCatalog
 
             return $this->detail(AcademicResource::Years, $school->id, $id);
         });
+    }
+
+    private function yearHasActivePrerequisite(AcademicResource $resource, int $school, int $year): bool
+    {
+        return $resource === AcademicResource::Terms
+            ? $this->integrity->yearHasActiveTerm($school, $year)
+            : $this->integrity->yearHasActiveSection($school, $year);
     }
 
     private function detail(AcademicResource $resource, int $school, int $id): array

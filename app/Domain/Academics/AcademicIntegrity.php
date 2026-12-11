@@ -57,7 +57,10 @@ final class AcademicIntegrity
 
         if (isset($row['year_class_id'])) {
             $class = $this->reference('year_classes', $school, 'year_class_id', $row['year_class_id'], ['year_id' => $row['year_id']]);
-            $this->require(! $row['is_active'] || $class->is_active, 'year_class_id', 'Choose an active class for this year.');
+            if ($row['is_active']) {
+                $catalogClass = $this->reference('classes', $school, 'year_class_id', $class->class_id);
+                $this->require($class->is_active && $catalogClass->is_active, 'year_class_id', 'Choose an active class for this year.');
+            }
         }
         if ($resource === AcademicResource::YearClasses) {
             $class = $this->reference('classes', $school, 'class_id', $row['class_id']);
@@ -87,12 +90,65 @@ final class AcademicIntegrity
             $this->assignment($school, $row, $year, $id);
         }
 
+        if ($previous !== null && isset($row['is_active']) && $previous->is_active
+            && (! $row['is_active'] || ($resource === AcademicResource::Staff
+                && $previous->is_teaching_eligible && ! $row['is_teaching_eligible']))) {
+            $this->guardActiveDependents($resource, $school, $id);
+        }
+
         if (in_array($resource, [AcademicResource::Classes, AcademicResource::Subjects], true) && $previous !== null
             && ($row['code'] !== $previous->code || $row['name'] !== $previous->name)) {
             $isClass = $resource === AcademicResource::Classes;
             $referenced = $this->owned($isClass ? 'year_classes' : 'class_subjects', $school)
                 ->where($isClass ? 'class_id' : 'subject_id', $id)->exists();
             abort_if($referenced, 409, 'A referenced catalog code and name are retained for academic history.');
+        }
+    }
+
+    public function yearReady(int $school, int $year): bool
+    {
+        return $this->yearHasActiveTerm($school, $year) && $this->yearHasActiveSection($school, $year);
+    }
+
+    public function yearHasActiveTerm(int $school, int $year): bool
+    {
+        return $this->owned('academic_terms', $school)->where('year_id', $year)->where('is_active', true)->exists();
+    }
+
+    public function yearHasActiveSection(int $school, int $year): bool
+    {
+        return DB::table('sections')
+            ->join('year_classes', 'year_classes.id', '=', 'sections.year_class_id')
+            ->join('classes', 'classes.id', '=', 'year_classes.class_id')
+            ->where('sections.school_id', $school)->where('sections.year_id', $year)
+            ->where('sections.is_active', true)->where('year_classes.is_active', true)->where('classes.is_active', true)->exists();
+    }
+
+    private function guardActiveDependents(AcademicResource $resource, int $school, int $id): void
+    {
+        $dependencies = match ($resource) {
+            AcademicResource::Classes => [['year_classes', 'class_id', 'class offerings']],
+            AcademicResource::Subjects => [['class_subjects', 'subject_id', 'class subjects']],
+            AcademicResource::YearClasses => [
+                ['sections', 'year_class_id', 'sections'],
+                ['class_subjects', 'year_class_id', 'class subjects'],
+                ['teacher_assignments', 'year_class_id', 'teacher assignments'],
+            ],
+            AcademicResource::Sections => [['teacher_assignments', 'section_id', 'teacher assignments']],
+            AcademicResource::ClassSubjects => [['teacher_assignments', 'class_subject_id', 'teacher assignments']],
+            AcademicResource::Staff => [['teacher_assignments', 'staff_id', 'teacher assignments']],
+            default => [],
+        };
+
+        foreach ($dependencies as [$table, $foreign, $name]) {
+            $used = $this->owned($table, $school)->where($foreign, $id)->where('is_active', true)
+                ->whereExists(function (Builder $query) use ($table) {
+                    $query->selectRaw('1')->from('academic_years')
+                        ->whereColumn('academic_years.school_id', "{$table}.school_id")
+                        ->whereColumn('academic_years.id', "{$table}.year_id")
+                        ->whereIn('academic_years.status', ['planned', 'open']);
+                })->exists();
+            abort_if($used, 409, "Deactivate or replace the active {$name} in non-closed years first.");
         }
     }
 
@@ -125,7 +181,10 @@ final class AcademicIntegrity
             'A subject teacher needs a class subject; a homeroom teacher does not.');
         if ($row['class_subject_id'] !== null) {
             $link = $this->reference('class_subjects', $school, 'class_subject_id', $row['class_subject_id'], $sectionScope);
-            $this->require(! $row['is_active'] || $link->is_active, 'class_subject_id', 'Choose an active class subject.');
+            if ($row['is_active']) {
+                $subject = $this->reference('subjects', $school, 'class_subject_id', $link->subject_id);
+                $this->require($link->is_active && $subject->is_active, 'class_subject_id', 'Choose an active class subject.');
+            }
         }
         if ($row['is_active']) {
             $scope = $this->owned('teacher_assignments', $school)->where('section_id', $row['section_id'])
