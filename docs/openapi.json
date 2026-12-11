@@ -5780,7 +5780,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "All required document kinds must have an available private attachment on this application. A missing kind returns a documents validation error. Exact pending name and birth-date matches in the same academic year, and existing student matches, return a name validation error."
       }
     },
     "/api/v1/admissions/{id}/review": {
@@ -5946,7 +5947,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "All required document kinds must have an available private attachment on this application. A missing kind returns a documents validation error. Approval atomically creates a unique student, annual enrollment, and first placement. A matching retry returns the original conversion."
       }
     },
     "/api/v1/admissions/{id}/reject": {
@@ -6776,7 +6778,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "Record a dated exit on the latest enrollment. An older-year exit cannot change student status after a later enrollment exists."
       }
     },
     "/api/v1/students/{id}/graduate": {
@@ -6878,7 +6881,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "Record a dated exit on the latest enrollment. An older-year exit cannot change student status after a later enrollment exists."
       }
     },
     "/api/v1/guardians": {
@@ -7389,7 +7393,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "Create a claimed relationship or update a link. Changing pickup authorization requires guardians.links.verify and a verified relationship. Verification is not a portal account link."
       }
     },
     "/api/v1/students/{id}/guardians/{linkId}": {
@@ -7494,7 +7499,8 @@
               "minimum": 1
             }
           }
-        ]
+        ],
+        "description": "Create a claimed relationship or update a link. Changing pickup authorization requires guardians.links.verify and a verified relationship. Verification is not a portal account link."
       }
     },
     "/api/v1/students/{id}/guardians/{linkId}/verify": {
@@ -10139,6 +10145,37 @@
           },
           "section_name": {
             "type": "string"
+          },
+          "required_document_kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "identity",
+                "address",
+                "prior_school",
+                "consent",
+                "other"
+              ]
+            },
+            "description": "Detail and write responses only. School-configured checklist is locked at submission."
+          },
+          "missing_document_kinds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "enum": [
+                "identity",
+                "address",
+                "prior_school",
+                "consent",
+                "other"
+              ]
+            },
+            "description": "Detail and write responses only. Null when not evaluated for final records or viewers without checklist access. The checklist does not expose file metadata."
           }
         },
         "required": [

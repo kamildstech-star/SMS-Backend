@@ -3,10 +3,12 @@
 namespace App\Domain\Students;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\StudentIntake\PrivateDocuments;
 use App\Models\School;
 use App\Models\User;
 use App\Support\Audit;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Str;
 
 final class Admissions
 {
@@ -22,6 +24,7 @@ final class Admissions
         private readonly AccessAdministration $access,
         private readonly StudentRecords $students,
         private readonly GuardianRecords $guardians,
+        private readonly PrivateDocuments $documents,
     ) {}
 
     public function summary(User $actor): array
@@ -202,6 +205,16 @@ final class Admissions
             $summary = ['previous_status' => $row->status, 'status' => $nextState];
             if ($action === 'submit' || $action === 'approve') {
                 $this->validateTarget($school, (array) $row);
+                [$required, $missing] = $this->documentChecklist($row);
+                StudentData::require($missing === [], 'documents',
+                    'Upload all required admission documents before continuing: '.implode(', ', array_map(
+                        static fn (string $kind): string => str_replace('_', ' ', $kind), $missing)).'.');
+                // Keep a stable checklist from submission onward, even after config changes.
+                // Pre-upgrade pending applications adopt the configured policy at approval.
+                $updates['required_document_kinds'] = json_encode($required, JSON_THROW_ON_ERROR);
+                if ($action === 'submit') {
+                    $this->validateNewSubmission($school, $row);
+                }
             }
             if ($action === 'review') {
                 $updates += ['reviewed_by' => $current->id, 'reviewed_at' => now()];
@@ -228,6 +241,41 @@ final class Admissions
 
             return $this->detail($current, $id);
         });
+    }
+
+    private function validateNewSubmission(School $school, object $row): void
+    {
+        StudentData::identity($school, (array) $row);
+        $normalized = mb_strtolower(Str::squish($row->name));
+        $alreadyPending = StudentData::scoped('admission_applications', $school->id)
+            ->where('year_id', $row->year_id)->where('date_of_birth', $row->date_of_birth)
+            ->whereIn('status', ['submitted', 'in_review'])->where('id', '!=', $row->id)
+            ->pluck('name')->contains(static fn (string $name): bool => mb_strtolower(Str::squish($name)) === $normalized);
+        StudentData::require(! $alreadyPending, 'name',
+            'An application with this exact name and birth date is already pending in this academic year. Review that application before submitting another.');
+    }
+
+    private function documentChecklist(object $row, bool $inspect = true): array
+    {
+        $final = in_array($row->status, ['approved', 'rejected'], true);
+        if ($row->required_document_kinds !== null) {
+            $required = json_decode($row->required_document_kinds, true, flags: JSON_THROW_ON_ERROR);
+        } elseif ($final) {
+            $required = [];
+        } else {
+            $configured = config('sms.admission_required_documents');
+            $required = is_string($configured) ? array_values(array_unique(array_filter(
+                array_map('trim', explode(',', $configured)), static fn (string $kind): bool => $kind !== ''
+            ))) : null;
+            abort_if($required === null || array_diff($required, PrivateDocuments::KINDS) !== [],
+                503, 'The admission document requirements are not configured correctly. Ask the school administrator.');
+        }
+
+        $missing = $final || ! $inspect ? null : array_values(array_diff(
+            $required, $this->documents->availableKinds((int) $row->school_id, (int) $row->id, $required),
+        ));
+
+        return [$required, $missing];
     }
 
     private function version(object $old, array $data): void
@@ -292,6 +340,14 @@ final class Admissions
                 ->map(fn (object $guardian) => StudentData::fields($guardian, ['guardian_id', 'guardian_name', 'relationship']))->all();
         }
 
-        return StudentData::fields($row, self::APPLICATION_FIELDS) + ['guardians' => $guardians];
+        $canInspectChecklist = $actor->allows('documents.view') || $actor->allows('admissions.manage')
+            || $actor->allows('admissions.review') || $actor->allows('admissions.approve');
+        [$required, $missing] = $this->documentChecklist($row, $canInspectChecklist);
+
+        return StudentData::fields($row, self::APPLICATION_FIELDS) + [
+            'guardians' => $guardians,
+            'required_document_kinds' => $required,
+            'missing_document_kinds' => $missing,
+        ];
     }
 }

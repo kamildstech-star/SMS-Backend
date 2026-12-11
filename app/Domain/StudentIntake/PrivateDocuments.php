@@ -9,11 +9,13 @@ use App\Support\Audit;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\FilesystemException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
@@ -113,23 +115,89 @@ final class PrivateDocuments
         $this->authorize($user, $owner);
         $this->parent($user->school_id, $owner, $parent);
         $row = $this->documents($user->school_id, $owner, $parent)->where('d.id', $document)
-            ->first(['d.kind', 'a.original_name', 'a.disk', 'a.storage_key']);
+            ->first(['d.kind', 'a.original_name', 'a.disk', 'a.storage_key', 'a.size_bytes']);
+        $stream = $row ? $this->openDocument(Storage::disk('local'), $row) : null;
+        abort_if($stream === null, 404, 'Document not found.');
 
-        abort_unless($row && $row->disk === 'local'
-            && preg_match('/\Aphase-three-documents\/[a-f0-9-]{36}\z/D', $row->storage_key), 404, 'Document not found.');
-        $disk = Storage::disk('local');
-        abort_unless($disk->fileExists($row->storage_key), 404, 'Document not found.');
+        try {
+            Audit::record($user->school_id, $user->id, 'documents.downloaded', $owner->documentTable(), $document, [
+                'owner_id' => $parent,
+            ]);
+        } catch (Throwable $error) {
+            fclose($stream);
 
-        Audit::record($user->school_id, $user->id, 'documents.downloaded', $owner->documentTable(), $document, [
-            'owner_id' => $parent,
-        ]);
+            throw $error;
+        }
 
-        return $disk->download($row->storage_key, $row->original_name, [
+        return response()->streamDownload(function () use ($stream): void {
+            try {
+                fpassthru($stream);
+            } finally {
+                fclose($stream);
+            }
+        }, $row->original_name, [
             'Content-Type' => 'application/octet-stream',
+            'Content-Length' => (string) $row->size_bytes,
             'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => 'sandbox',
             'Cache-Control' => 'private, no-store',
         ]);
+    }
+
+    /** Internal admission gate. Call with the exact authorized application under the school write lock. */
+    public function availableKinds(int $schoolId, int $applicationId, array $kinds = self::KINDS): array
+    {
+        $kinds = array_intersect(self::KINDS, $kinds);
+        if ($kinds === []) {
+            return [];
+        }
+        $available = [];
+        $disk = Storage::disk('local');
+        $rows = $this->documents($schoolId, DocumentOwner::Application, $applicationId)->orderByDesc('d.id')
+            ->whereIn('d.kind', $kinds)->select(['d.kind', 'a.disk', 'a.storage_key', 'a.size_bytes'])->cursor();
+
+        foreach ($rows as $row) {
+            if (isset($available[$row->kind])) {
+                continue;
+            }
+            $stream = $this->openDocument($disk, $row);
+            if ($stream !== null) {
+                fclose($stream);
+                $available[$row->kind] = true;
+            }
+            if (count($available) === count($kinds)) {
+                break;
+            }
+        }
+
+        return array_keys($available);
+    }
+
+    /** @return resource|null */
+    private function openDocument(FilesystemAdapter $disk, object $row)
+    {
+        if ($row->disk !== 'local' || (int) $row->size_bytes < 1
+            || ! preg_match('/\Aphase-three-documents\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/D', $row->storage_key)) {
+            return null;
+        }
+
+        try {
+            if (! $disk->fileExists($row->storage_key)) {
+                return null;
+            }
+            $stream = $disk->readStream($row->storage_key);
+        } catch (FilesystemException) {
+            abort(503, 'Private document storage is unavailable.');
+        }
+        abort_unless(is_resource($stream), 503, 'Private document storage is unavailable.');
+        $stat = fstat($stream);
+        if ($stat === false || $stat['size'] !== (int) $row->size_bytes) {
+            fclose($stream);
+
+            return null;
+        }
+
+        return $stream;
     }
 
     private function parent(int $school, DocumentOwner $owner, int $parent, bool $write = false): object

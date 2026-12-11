@@ -9,6 +9,7 @@ use App\Domain\Students\Admissions;
 use App\Models\Role;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Support\Facades\DB;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class PhaseThreeApprovalConcurrencyTest extends TestCase
@@ -25,7 +26,13 @@ final class PhaseThreeApprovalConcurrencyTest extends TestCase
         $this->migrateDisposableInstance();
     }
 
-    public function test_parallel_retries_of_one_reviewed_application_convert_exactly_once(): void
+    public static function approvalCases(): array
+    {
+        return ['one admission replay' => [false], 'two distinct admissions' => [true]];
+    }
+
+    #[DataProvider('approvalCases')]
+    public function test_parallel_approvals_preserve_unique_admission_numbers_and_cardinality(bool $distinct): void
     {
         $school = AccessCatalog::initialize();
         $actor = $school->users()->create([
@@ -45,21 +52,27 @@ final class PhaseThreeApprovalConcurrencyTest extends TestCase
         ]);
         $offering = $catalog->save($actor, AcademicResource::YearClasses, null, ['year_id' => $year['id'], 'class_id' => $class['id']]);
         $section = $catalog->save($actor, AcademicResource::Sections, null, [
-            'year_id' => $year['id'], 'year_class_id' => $offering['id'], 'code' => 'A', 'name' => 'Synthetic section A', 'capacity' => 1,
+            'year_id' => $year['id'], 'year_class_id' => $offering['id'], 'code' => 'A', 'name' => 'Synthetic section A', 'capacity' => $distinct ? 2 : 1,
         ]);
         $admissions = app(Admissions::class);
-        $draft = $admissions->save($actor, null, [
-            'name' => 'Synthetic intake candidate', 'date_of_birth' => '2016-01-03',
-            'year_id' => $year['id'], 'year_class_id' => $offering['id'], 'section_id' => $section['id'], 'starts_on' => '2028-08-01',
-        ]);
-        $submitted = $admissions->transition($actor, $draft['id'], 'submit', ['expected_version' => $draft['version']]);
-        $review = $admissions->transition($actor, $submitted['id'], 'review', ['expected_version' => $submitted['version']]);
+        $prepare = function (string $name) use ($admissions, $actor, $year, $offering, $section): array {
+            $draft = $admissions->save($actor, null, [
+                'name' => $name, 'date_of_birth' => '2016-01-03',
+                'year_id' => $year['id'], 'year_class_id' => $offering['id'], 'section_id' => $section['id'], 'starts_on' => '2028-08-01',
+            ]);
+            $submitted = $admissions->transition($actor, $draft['id'], 'submit', ['expected_version' => $draft['version']]);
+
+            return $admissions->transition($actor, $submitted['id'], 'review', ['expected_version' => $submitted['version']]);
+        };
+        $first = $prepare('Synthetic intake candidate');
+        $second = $distinct ? $prepare('Another synthetic intake candidate') : $first;
+        $applications = [$first, $second];
 
         $workers = [];
         try {
             DB::beginTransaction();
             $school->newQuery()->whereKey($school->id)->lockForUpdate()->firstOrFail();
-            for ($i = 0; $i < 2; $i++) {
+            foreach ($applications as $review) {
                 $workers[] = $this->startWorker($actor->id, $review['id'], $review['version']);
             }
             foreach ($workers as [, $pipes]) {
@@ -76,15 +89,24 @@ final class PhaseThreeApprovalConcurrencyTest extends TestCase
             foreach ($workers as [, $pipes]) {
                 $results[] = trim((string) fgets($pipes[1]));
             }
-            $this->assertMatchesRegularExpression('/^200:[1-9][0-9]*$/', $results[0]);
-            $this->assertSame($results[0], $results[1], 'Both requests receive the same student on a matching approval replay.');
-            $student = (int) explode(':', $results[0])[1];
-            $this->assertDatabaseHas('students', ['id' => $student, 'admission_application_id' => $review['id']]);
-            $this->assertDatabaseHas('admission_applications', ['id' => $review['id'], 'status' => 'approved']);
-            $this->assertDatabaseCount('students', 1);
-            $this->assertDatabaseCount('enrollments', 1);
-            $this->assertDatabaseCount('enrollment_placements', 1);
-            $this->assertSame(1, DB::table('audit_logs')->where('school_id', $school->id)->where('action', 'admissions.approved')->count());
+            foreach ($results as $i => $result) {
+                $this->assertMatchesRegularExpression('/^200:[1-9][0-9]*$/', $result);
+                $student = (int) explode(':', $result)[1];
+                $this->assertDatabaseHas('students', ['id' => $student, 'admission_application_id' => $applications[$i]['id']]);
+                $this->assertDatabaseHas('admission_applications', ['id' => $applications[$i]['id'], 'status' => 'approved']);
+            }
+            if ($distinct) {
+                $this->assertNotSame($results[0], $results[1]);
+            } else {
+                $this->assertSame($results[0], $results[1], 'Both requests receive the same student on a matching approval replay.');
+            }
+            $count = $distinct ? 2 : 1;
+            $this->assertSame(array_slice(['ADM-000001', 'ADM-000002'], 0, $count),
+                DB::table('students')->where('school_id', $school->id)->orderBy('admission_no')->pluck('admission_no')->all());
+            $this->assertDatabaseCount('students', $count);
+            $this->assertDatabaseCount('enrollments', $count);
+            $this->assertDatabaseCount('enrollment_placements', $count);
+            $this->assertSame($count, DB::table('audit_logs')->where('school_id', $school->id)->where('action', 'admissions.approved')->count());
         } finally {
             if (DB::transactionLevel() > 0) {
                 DB::rollBack();

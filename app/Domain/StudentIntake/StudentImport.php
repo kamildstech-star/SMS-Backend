@@ -11,6 +11,7 @@ use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use JsonException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -128,8 +129,8 @@ final class StudentImport
             }
             $data = $record['values'];
             if ($data['name'] !== null && $data['date_of_birth'] !== null) {
-                $name = preg_replace('/\s+/u', ' ', $data['name']) ?? $data['name'];
-                $identities[mb_strtolower($name, 'UTF-8')."\x1F".$data['date_of_birth']][] = $line;
+                // Match StudentData's identity normalization used when the rows are committed.
+                $identities[mb_strtolower(Str::squish($data['name']))."\x1F".$data['date_of_birth']][] = $line;
             }
             try {
                 $rows[$line] = $this->students->validateImport($school, $data);

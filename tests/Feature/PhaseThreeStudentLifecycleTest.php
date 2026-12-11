@@ -106,11 +106,12 @@ final class PhaseThreeStudentLifecycleTest extends TestCase
     public function test_rejection_and_duplicate_identity_never_create_a_second_student(): void
     {
         $this->signIn($this->admin);
+        $application = $this->createAdmissionFixture('Existing Fixture');
+        $this->review($application);
+        // A registrar creates a direct student record after the application entered review.
         $student = $this->createStudent('Existing Fixture');
         $this->postJson(self::API.'/students', ['name' => 'existing   fixture', 'date_of_birth' => '2012-09-15'])
             ->assertUnprocessable()->assertJsonValidationErrors('name');
-        $application = $this->createAdmissionFixture('Existing Fixture');
-        $this->review($application);
         $path = self::API."/admissions/{$application}";
         $this->postJson($path.'/approve')->assertUnprocessable()->assertJsonValidationErrors('name');
         $this->postJson($path.'/reject')->assertUnprocessable()->assertJsonValidationErrors('reason');
@@ -187,7 +188,7 @@ final class PhaseThreeStudentLifecycleTest extends TestCase
         $parent = $this->createGuardian('Synthetic linked parent');
         $other = $this->createGuardian('Synthetic linked guardian');
         $url = self::API."/students/{$first}/guardians";
-        $link = $this->postJson($url, ['guardian_id' => $parent, 'relationship' => 'Parent', 'can_pick_up' => true])
+        $link = $this->postJson($url, ['guardian_id' => $parent, 'relationship' => 'Parent'])
             ->assertCreated()->assertJsonPath('data.verification_status', 'unverified')->json('data.id');
         $this->postJson($url, ['guardian_id' => $parent, 'relationship' => 'Parent'])->assertConflict();
         $this->postJson($url, ['guardian_id' => $other, 'relationship' => 'Guardian'])->assertCreated();
@@ -196,6 +197,7 @@ final class PhaseThreeStudentLifecycleTest extends TestCase
         $verdict = ['reason' => 'Fixture recorded in-person check', 'method' => 'in_person'];
         $this->postJson($url."/{$link}/verify", $verdict)->assertOk()->assertJsonPath('data.verification_status', 'verified');
         $this->postJson($url."/{$link}/verify", $verdict)->assertOk();
+        $this->patchJson($url."/{$link}", ['can_pick_up' => true])->assertOk()->assertJsonPath('data.can_pick_up', true);
         $this->patchJson($url."/{$link}", ['relationship' => 'Changed after verification'])->assertConflict();
         $this->getJson(self::API."/students/{$second}")->assertOk()->assertJsonPath('data.guardians.0.verification_status', 'unverified');
         $this->postJson($url."/{$link}/revoke", ['reason' => 'Fixture verified relationship revoked'])->assertOk()

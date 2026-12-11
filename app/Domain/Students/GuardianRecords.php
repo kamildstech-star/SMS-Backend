@@ -80,7 +80,7 @@ final class GuardianRecords
             ->join('guardians', 'guardians.id', '=', 'student_guardians.guardian_id')
             ->orderByDesc('student_guardians.is_primary')->orderBy('student_guardians.id')
             ->get(['student_guardians.*', 'guardians.name as guardian_name'])
-            ->map(fn (object $row) => StudentData::fields($row, self::LINK_FIELDS))->all();
+            ->map(self::projectLink(...))->all();
     }
 
     public function link(User $actor, int $student, ?int $id, array $input): array
@@ -110,11 +110,20 @@ final class GuardianRecords
                 if ($old->verification_status === 'verified' && isset($data['relationship']) && $data['relationship'] !== $old->relationship) {
                     abort(409, 'Revoke verification before changing the relationship.');
                 }
-                if ($old->verification_status === 'revoked' && (! empty($data['can_pick_up']) || ! empty($data['is_primary']))) {
-                    abort(409, 'Verify this revoked link again before assigning contact or pickup markers.');
+                if ($old->verification_status === 'revoked' && ! empty($data['is_primary'])) {
+                    abort(409, 'Verify this revoked link again before assigning contact markers.');
+                }
+                $context = ['fields' => array_keys($data)];
+                if (array_key_exists('can_pick_up', $data)) {
+                    $verified = $old->verification_status === 'verified';
+                    StudentData::require(! $data['can_pick_up'] || $verified, 'can_pick_up', 'Verify this relationship before allowing pickup.');
+                    if ($verified && (bool) $old->can_pick_up !== $data['can_pick_up']) {
+                        StudentAccess::require($current, 'guardians.links.verify');
+                        $context['pickup_allowed'] = $data['can_pick_up'];
+                    }
                 }
                 StudentData::update('student_guardians', $school->id, $id, $data);
-                Audit::record($school->id, $current->id, 'guardians.link_updated', 'student_guardians', $id, ['fields' => array_keys($data)]);
+                Audit::record($school->id, $current->id, 'guardians.link_updated', 'student_guardians', $id, $context);
             }
 
             return $this->linkProjection($school->id, $student, $id);
@@ -129,6 +138,7 @@ final class GuardianRecords
         StudentData::require($guardian, 'guardian_id', 'Select a guardian from this school.');
         $exists = StudentData::scoped('student_guardians', $school->id)->where('student_id', $student)->where('guardian_id', $data['guardian_id'])->exists();
         abort_if($exists, 409, 'This guardian is already linked to the student.');
+        StudentData::require(empty($data['can_pick_up']), 'can_pick_up', 'Verify this relationship before allowing pickup.');
         $id = StudentData::insert('student_guardians', $school->id, $data + ['student_id' => $student, 'verification_status' => 'unverified']);
         Audit::record($school->id, $current->id, 'guardians.linked', 'student_guardians', $id, ['student_id' => $student]);
 
@@ -158,9 +168,14 @@ final class GuardianRecords
                 'student_guardian_id' => $id, 'actor_id' => $current->id, 'decision_version' => (int) ($prior->decision_version ?? 0) + 1,
                 'decision' => $status, 'reason' => $data['reason'], 'method' => $data['method'] ?? null,
             ]);
-            StudentData::update('student_guardians', $school->id, $id, [
-                'verification_status' => $status, 'verified_at' => $action === 'verify' ? now() : null,
-            ] + ($action === 'revoke' ? ['is_primary' => false, 'can_pick_up' => false] : []));
+            $changes = ['verification_status' => $status, 'verified_at' => $action === 'verify' ? now() : null];
+            if ($action === 'revoke') {
+                $changes += ['is_primary' => false, 'can_pick_up' => false];
+            } elseif ($link->verification_status !== 'verified') {
+                // Older installs may have stored this marker before the relationship was verified.
+                $changes['can_pick_up'] = false;
+            }
+            StudentData::update('student_guardians', $school->id, $id, $changes);
             Audit::record($school->id, $current->id, 'guardians.link_'.$status, 'student_guardians', $id, ['student_id' => $student]);
 
             return $this->linkProjection($school->id, $student, $id);
@@ -178,7 +193,7 @@ final class GuardianRecords
             ->join('students', 'students.id', '=', 'student_guardians.student_id')->orderBy('students.name')->orderBy('student_guardians.id')
             ->get(['student_guardians.*', 'students.name as student_name', 'students.admission_no']);
 
-        return $row + ['students' => $links->map(fn (object $link) => StudentData::fields($link, self::LINK_FIELDS))->all()];
+        return $row + ['students' => $links->map(self::projectLink(...))->all()];
     }
 
     private function providedLink(int $school, int $student, int $id): object
@@ -196,6 +211,14 @@ final class GuardianRecords
             ->first(['student_guardians.*', 'guardians.name as guardian_name']);
         abort_if($row === null, 404);
 
-        return StudentData::fields($row, self::LINK_FIELDS);
+        return self::projectLink($row);
+    }
+
+    private static function projectLink(object $row): array
+    {
+        $link = StudentData::fields($row, self::LINK_FIELDS);
+        $link['can_pick_up'] = $link['verification_status'] === 'verified' && $link['can_pick_up'];
+
+        return $link;
     }
 }

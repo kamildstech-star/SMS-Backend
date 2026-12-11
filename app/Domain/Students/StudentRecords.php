@@ -257,8 +257,8 @@ final class StudentRecords
                 'starts_on', 'Exit must be after the original placement starts and on or before the academic year end.');
             StudentData::require($data['starts_on'] <= StudentData::today($school), 'starts_on', 'Record a withdrawal or graduation only after its effective date arrives.');
             $future = StudentData::scoped('enrollments', $school->id)->where('student_id', $student)
-                ->whereNot('id', $enrollment->id)->where('status', 'active')->where('starts_on', '>=', $data['starts_on'])->exists();
-            abort_if($future, 409, 'Resolve the student’s later active enrollment before recording this exit.');
+                ->whereNot('id', $enrollment->id)->where('starts_on', '>=', $data['starts_on'])->exists();
+            abort_if($future, 409, 'A later enrollment is already recorded; an older exit cannot change the student’s current status.');
             StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
             StudentData::update('enrollments', $school->id, $enrollment->id, ['status' => $status, 'ends_on' => $data['starts_on']]);
             StudentData::update('students', $school->id, $student, ['status' => $status]);
@@ -357,8 +357,11 @@ final class StudentRecords
         return $this->profile($row) + [
             'current_placement' => $this->currentPlacements($school, [$id])[$id] ?? null,
             'enrollments' => $enrollments->map(function (object $enrollment) use ($byEnrollment, $byId, $transfers) {
-                return StudentData::fields($enrollment, ['id', 'year_id', 'year_name', 'year_status', 'status', 'starts_on', 'ends_on']) + [
-                    'placements' => $byEnrollment->get($enrollment->id, collect())->map(fn (object $placement) => $this->projectPlacement($placement))->all(),
+                $history = $byEnrollment->get($enrollment->id, collect());
+
+                return StudentData::fields($enrollment, ['id', 'year_id', 'year_status', 'status', 'starts_on', 'ends_on']) + [
+                    'year_name' => $history->first()?->year_name ?? $enrollment->year_name,
+                    'placements' => $history->map(fn (object $placement) => $this->projectPlacement($placement))->all(),
                     'transfers' => $transfers->get($enrollment->id, collect())->map(function (object $transfer) use ($byId) {
                         $from = $byId->get($transfer->from_placement_id);
                         $to = $byId->get($transfer->to_placement_id);
