@@ -2,12 +2,14 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
     public function up(): void
     {
+        $this->keepLegacyPlacementSectionIndex();
         // The register must refer to the same pupil and exact academic placement.
         Schema::table('enrollment_placements', function (Blueprint $table): void {
             $table->unique(['school_id', 'year_id', 'year_class_id', 'section_id', 'enrollment_id', 'student_id', 'id'], 'placement_attendance_scope');
@@ -71,7 +73,22 @@ return new class extends Migration
     {
         Schema::dropIfExists('student_attendance_records');
         Schema::dropIfExists('attendance_sessions');
+        $this->keepLegacyPlacementSectionIndex();
         Schema::table('enrollment_placements', fn (Blueprint $table) => $table->dropUnique('placement_attendance_scope'));
+    }
+
+    private function keepLegacyPlacementSectionIndex(): void
+    {
+        // InnoDB can replace the implicit Phase 3 section FK index with the wider attendance
+        // UNIQUE index. Keep an explicit legacy support index (including when rolling back
+        // an early installation) so dropping the attendance index never weakens that FK.
+        if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)
+            || Schema::hasIndex('enrollment_placements', 'placement_section_legacy_fk_idx')) {
+            return;
+        }
+
+        Schema::table('enrollment_placements', fn (Blueprint $table) => $table
+            ->index(['school_id', 'year_id', 'year_class_id', 'section_id'], 'placement_section_legacy_fk_idx'));
     }
 
     private function scoped(Blueprint $table, string $index): void
