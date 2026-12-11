@@ -1,0 +1,25 @@
+# Phase 4 | Fees and collections
+
+Internal single-school fee administration, in PKR. This branch includes both the audited Phase 2 academic fixes and Phase 3 admissions/placement fixes. It does not start attendance, add a customer/parent portal, access a bank, move money, or enable an online gateway.
+
+## Upgrade safely
+
+1. Use matching `phase-4-fees-collections` branches in SMS-Backend and SMS-Frontend. Keep the existing PHP 8.2 installation, `.env`, APP_KEY and database. Back up first. From the backend run `composer install` and `php artisan migrate`. Never use `migrate:fresh` on an existing database.
+2. Start Laravel on `127.0.0.1:8000` and run `npm.cmd ci` then `npm.cmd run dev` in the frontend on Windows. Open `http://127.0.0.1:5173/login`. The Vite proxy handles cookies and CSRF as before; no new frontend secrets are required.
+3. Existing protected School Admins receive the finance permissions. Other roles receive no new rights automatically; delegate only the relevant capabilities. Set up a separate approver for refunds. Use synthetic records to try the workflow before touching actual school accounts.
+
+## Finance workflow
+
+- **Setup:** Create reusable fee heads. Create an effective-dated class fee structure with exact amounts and an optional late charge. A later effective version replaces it for later cutoffs, without changing issued bills. An enrollment-specific plan may override the class structure if it matches the offering at the cutoff. A dated fixed concession reduces the approved monthly total, without creating a negative amount.
+- **Monthly billing:** Select the academic year, month, eligible date cutoff and due date. Preview before issuing. The bill uses the student's exact dated placement at cutoff, not the current label, current-year setting or student status today. The snapshot includes the bill's class, section, fee heads, discounts and identity display fields. A future entrant with no placement on the cutoff is not billed. One invoice is issued per eligible annual enrollment in the period. A retry returns the existing result; a changed roster, rate or concession before first issue requires a fresh preview. Existing monthly runs are final for automatic generation: handle school exceptions separately rather than backfilling, silently prorating or reissuing. This implementation supports up to 1,000 eligible placements per complete billing run and fails instead of issuing a partial batch.
+- **Challans and collections:** Print the authenticated challan. Record cash on an open cashier shift or record a bank payment only after independently matching the transfer and retaining its confirmation reference. Split a payment across one student's invoices; partial payments are allowed, but allocations must add to the exact received amount and may not exceed the latest payable balances. The app issues a stable receipt number after posting. Retrying the same operation does not create a second receipt. A challan is not proof of payment.
+- **Corrections:** Manual late fees require an overdue outstanding invoice, a preconfigured charge and a separate grant; they post at most once. Authorized signed adjustments change payable amounts without overwriting the original. Payment corrections and refund settlements reverse allocations with dated, traceable ledger entries; they do not delete the receipt, edit historical shift snapshots or automatically waive a reopened debt. Refunds need a request, a distinct approver, and a separate settlement permission with evidence of the outflow. The application records that money was independently returned; it does not send it.
+- **Reconciliation:** Reports distinguish billed, gross received, refund/correction totals, net and outstanding, and group allocation amounts by the original class snapshot. Collection dates are school-local posting dates, not bank settlement dates. A cashier count compares opening cash plus posted cash inflows less recorded outflows against actual cash; a nonzero variance needs a reason. A closed count is final for that shift. Do not use a later shift to hide an earlier discrepancy; agree the bookkeeping and cash custody procedure before rollout.
+
+## Operational decisions still required
+
+The development workflow does not select the school's fee amounts, cutoff day, deadlines, concessions, proration exceptions, approved bank channels or refund/till policies. Define those under D-03 with the school before a live launch. Amount inputs use integer **paisa** in the API and rupees in the UI. There is no unapplied credit, automatic late-fee job, foreign-currency conversion, provider settlement or production rollout. A school changing its settings away from PKR cannot issue new PKR fees until finance configuration is reviewed; existing transactions keep their original denomination.
+
+## Verification
+
+`composer lint` and `composer test` on SQLite, plus the dedicated MySQL CI job, cover schema and same-school transactional races. Frontend commands: `npm test`, `npm run typecheck`, `npm run build`. All fixtures must be fictional. See [Phase 4 API](openapi-phase-4.json) and the [Phase 1–3 API](openapi.json).

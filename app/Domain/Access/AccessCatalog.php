@@ -3,6 +3,7 @@
 namespace App\Domain\Access;
 
 use App\Domain\Academics\AcademicCatalog;
+use App\Domain\Fees\FeeAccess;
 use App\Domain\Students\StudentAccess;
 use App\Models\Permission;
 use App\Models\Role;
@@ -27,6 +28,7 @@ final class AccessCatalog
         AcademicCatalog::ACTIVATE => 'Activate academic year (School Admin only)',
         AcademicCatalog::CLOSE => 'Close academic year (School Admin only)',
         ...StudentAccess::CAPABILITIES,
+        ...FeeAccess::CAPABILITIES,
     ];
 
     public static function initialize(): School

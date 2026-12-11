@@ -45,3 +45,7 @@ composer test
 ```
 
 Default feature tests run in isolated in-memory SQLite. A separate MySQL CI job uses PHP 8.2 and its own empty `sms_test` service. Tests **will reset** that nominated database: to run against MySQL locally, use an empty loopback `sms_test` (or `sms_test_<suffix>`) database and explicitly export `SMS_ALLOW_MYSQL_TESTS=true` with its DB variables. The suite refuses other database names, non-loopback hosts, database URL overrides and non-testing application environments.
+
+## Phase 4: Fees and collections
+
+See the [safe migration and fee workflow](docs/phase-4-delivery.md) and [Phase 4 API](docs/openapi-phase-4.json). Use matching frontend/backend feature branches. No live payment gateway is configured.

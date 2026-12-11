@@ -2,10 +2,12 @@
 
 use App\Domain\Academics\AcademicResource;
 use App\Http\Controllers\Api\V1\AcademicsController;
+use App\Http\Controllers\Api\V1\FeeOptionsController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RolesController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\UsersController;
+use App\Http\Middleware\PrivateFinanceResponse;
 use App\Http\Middleware\RequireActiveSession;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +28,12 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
     Route::patch('/settings', [SettingsController::class, 'update']);
     require __DIR__.'/phase-three-core.php';
     require __DIR__.'/phase-three-io.php';
+    Route::middleware(PrivateFinanceResponse::class)->group(function (): void {
+        Route::get('/fees/options', FeeOptionsController::class);
+        require __DIR__.'/phase-four-reports.php';
+        require __DIR__.'/phase-four-billing.php';
+        require __DIR__.'/phase-four-collections.php';
+    });
 
     Route::prefix('academics')->group(function () {
         $resource = implode('|', array_column(AcademicResource::cases(), 'value'));
