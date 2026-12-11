@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Domain\Access;
+
+use App\Models\Permission;
+use App\Models\Role;
+use App\Models\School;
+use Illuminate\Support\Facades\DB;
+
+final class AccessCatalog
+{
+    public const SCHOOL_CODE = 'primary';
+
+    public const CAPABILITIES = [
+        'users.view' => 'View users',
+        'users.create' => 'Create users',
+        'users.update' => 'Edit users and account status',
+        'roles.view' => 'View roles and permissions',
+        'roles.create' => 'Create roles',
+        'roles.update' => 'Edit roles',
+        'settings.view' => 'View global settings',
+        'settings.update' => 'Edit global settings',
+    ];
+
+    public static function initialize(): School
+    {
+        return DB::transaction(function (): School {
+            $school = School::query()->firstOrCreate(['code' => self::SCHOOL_CODE], ['name' => 'School Management System']);
+            $school = School::query()->whereKey($school->id)->lockForUpdate()->firstOrFail();
+            $school->settings()->firstOrCreate([], ['timezone' => 'Asia/Karachi', 'currency' => 'PKR']);
+
+            $now = [];
+            foreach (self::CAPABILITIES as $name => $label) {
+                $now[] = Permission::query()->updateOrCreate(['name' => $name], ['label' => $label])->id;
+            }
+
+            foreach ([
+                Role::ADMINISTRATOR => 'School Admin',
+                'principal' => 'Principal',
+                'receptionist' => 'Receptionist',
+                'accountant' => 'Accountant',
+                'teacher' => 'Teacher',
+                'hr-manager' => 'HR Manager',
+                'librarian' => 'Librarian',
+                'transport-manager' => 'Transport Manager',
+                'parent' => 'Parent',
+                'student' => 'Student',
+            ] as $slug => $name) {
+                $role = $school->roles()->firstOrCreate(['slug' => $slug], ['name' => $name, 'is_system' => true]);
+                if ($slug === Role::ADMINISTRATOR) {
+                    $role->permissions()->sync($now);
+                }
+            }
+
+            return $school;
+        }, 3);
+    }
+}
