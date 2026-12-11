@@ -1,16 +1,16 @@
 <?php
 
 // Invoked only by the disposable MySQL concurrency test, with no server endpoint.
-require dirname(__DIR__, 2).'/vendor/autoload.php';
-
-$app = require dirname(__DIR__, 2).'/bootstrap/app.php';
-$app->make(Kernel::class)->bootstrap();
-
 use App\Domain\Academics\AcademicCatalog;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+require dirname(__DIR__, 2).'/vendor/autoload.php';
+
+$app = require dirname(__DIR__, 2).'/bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
 
 $connection = config('database.connections.mysql');
 if (! $app->environment('testing')
