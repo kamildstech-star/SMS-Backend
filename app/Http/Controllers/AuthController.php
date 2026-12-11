@@ -24,15 +24,36 @@ final class AuthController
         $input = $request->validated();
         $guard = Auth::guard('web');
         $school = School::query()->where('code', AccessCatalog::SCHOOL_CODE)->value('id');
-        if ($school === null || strlen($input['password']) > 72 || str_contains($input['password'], "\0")
-            || ! $guard->attempt([...$input, 'is_active' => true, 'school_id' => $school], false)) {
+        $user = null;
+        if ($school !== null && strlen($input['password']) <= 72 && ! str_contains($input['password'], "\0")) {
+            $user = DB::transaction(function () use ($guard, $input, $school) {
+                // Normally failed attempts hold no school lock. For valid credentials, keep
+                // Laravel's optional password rehash in the same lock as credential changes.
+                $current = static function (User $candidate) use ($school): bool {
+                    $lockedSchool = School::query()->whereKey($school)->lockForUpdate()->first();
+                    $latest = $lockedSchool?->users()->whereKey($candidate->id)->lockForUpdate()->first();
+
+                    return $latest !== null && $latest->is_active
+                        && $latest->session_epoch === $candidate->session_epoch
+                        && $latest->email === $candidate->email
+                        && hash_equals($latest->getAuthPassword(), $candidate->getAuthPassword());
+                };
+                if (! $guard->attemptWhen([...$input, 'is_active' => true, 'school_id' => $school], $current, false)) {
+                    return null;
+                }
+
+                $user = $guard->user();
+                Audit::record($user->school_id, $user->id, 'auth.signed_in', 'user', $user->id);
+
+                return $user;
+            });
+        }
+        if ($user === null) {
             throw ValidationException::withMessages(['email' => 'These sign-in details are not valid.']);
         }
 
         $request->session()->regenerate();
-        $user = $guard->user();
         $request->session()->put(Sessions::EPOCH_KEY, $user->session_epoch);
-        Audit::record($user->school_id, $user->id, 'auth.signed_in', 'user', $user->id);
 
         return response()->noContent();
     }

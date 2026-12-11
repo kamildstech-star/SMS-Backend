@@ -13,7 +13,9 @@ abstract class TestCase extends BaseTestCase
         $app = parent::createApplication();
         $connection = $app['config']->get('database.default');
         $database = $app['config']->get("database.connections.$connection");
-        $sqlite = $connection === 'sqlite' && ($database['database'] ?? null) === ':memory:';
+        $sqlite = $connection === 'sqlite'
+            && ($database['database'] ?? null) === ':memory:'
+            && empty($database['url']);
         $mysql = $connection === 'mysql'
             && filter_var(env('SMS_ALLOW_MYSQL_TESTS', false), FILTER_VALIDATE_BOOLEAN)
             && in_array($database['host'] ?? null, ['127.0.0.1', 'localhost', '::1'], true)

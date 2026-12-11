@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Access\AccessCatalog;
 use App\Domain\Access\Sessions;
+use App\Models\Attachment;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
@@ -15,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 final class PhaseOneTest extends TestCase
@@ -241,6 +243,159 @@ final class PhaseOneTest extends TestCase
             'email' => $user->email, 'token' => $token, 'password' => 'Fictional Not Accepted',
             'password_confirmation' => 'Fictional Not Accepted',
         ])->assertUnprocessable();
+    }
+
+    public static function presetRoles(): array
+    {
+        return [
+            'School Admin' => [Role::ADMINISTRATOR, true],
+            'Principal' => ['principal', false],
+            'Receptionist' => ['receptionist', false],
+            'Accountant' => ['accountant', false],
+            'Teacher' => ['teacher', false],
+            'HR Manager' => ['hr-manager', false],
+            'Librarian' => ['librarian', false],
+            'Transport Manager' => ['transport-manager', false],
+            'Parent' => ['parent', false],
+            'Student' => ['student', false],
+        ];
+    }
+
+    #[DataProvider('presetRoles')]
+    public function test_every_role_preset_can_be_activated_and_sign_in_with_only_its_phase_one_grants(string $slug, bool $isAdmin): void
+    {
+        $role = $this->school->roles()->where('slug', $slug)->firstOrFail();
+        $this->assertTrue($role->is_system);
+        $this->signInAs($this->admin());
+        $email = $slug.'-fixture@example.test';
+        $id = $this->postJson('/api/v1/users', [
+            'name' => 'Synthetic '.$role->name,
+            'email' => $email,
+            'password' => self::TEST_PASSWORD,
+            'password_confirmation' => self::TEST_PASSWORD,
+            'role_ids' => [$role->id],
+            'is_active' => false,
+        ])->assertCreated()->assertJsonPath('data.is_active', false)->json('data.id');
+        $this->patchJson('/api/v1/users/'.$id, ['is_active' => true])
+            ->assertOk()->assertJsonPath('data.is_active', true);
+        $this->postJson('/logout')->assertNoContent();
+        $this->postJson('/login', ['email' => $email, 'password' => self::TEST_PASSWORD])->assertNoContent();
+        $grants = $isAdmin ? array_keys(AccessCatalog::CAPABILITIES) : [];
+        sort($grants);
+        $this->getJson('/api/v1/me')->assertOk()
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.role_ids', [$role->id])
+            ->assertJsonPath('data.permissions', $grants);
+        $this->patchJson('/api/v1/me', ['name' => 'Synthetic updated '.$role->name])->assertOk();
+        foreach (['/users', '/roles', '/permissions', '/settings'] as $path) {
+            $this->getJson('/api/v1'.$path)->assertStatus($isAdmin ? 200 : 403);
+        }
+        if (! $isAdmin) {
+            $this->postJson('/api/v1/users', [])->assertForbidden();
+            $this->postJson('/api/v1/roles', [])->assertForbidden();
+            $this->patchJson('/api/v1/settings', ['currency' => 'USD'])->assertForbidden();
+        }
+    }
+
+    public function test_login_refreshes_password_hash_without_touching_the_account_session_epoch(): void
+    {
+        $user = $this->user('rehash@example.test');
+        $oldHash = $user->password;
+        Hash::driver()->setRounds(5);
+        $this->assertTrue(Hash::needsRehash($oldHash));
+        $this->postJson('/login', ['email' => $user->email, 'password' => self::TEST_PASSWORD])->assertNoContent();
+        $fresh = $user->fresh();
+        $this->assertNotSame($oldHash, $fresh->password);
+        $this->assertFalse(Hash::needsRehash($fresh->password));
+        $this->assertTrue(Hash::check(self::TEST_PASSWORD, $fresh->password));
+        $this->assertSame($user->session_epoch, $fresh->session_epoch);
+    }
+
+    public function test_users_sort_validates_parameters_and_pagination_links_keep_only_supported_filters(): void
+    {
+        $this->signInAs($this->admin());
+        $this->user('alice-fixture@example.test')->update(['name' => 'Alice 0']);
+        $this->user('zoe-fixture@example.test')->update(['name' => 'Zoe 0']);
+        $response = $this->getJson('/api/v1/users?q=0&per_page=1&sort=email&direction=desc&unrelated=discard')
+            ->assertOk()->assertJsonPath('meta.total', 2)->assertJsonPath('data.0.email', 'zoe-fixture@example.test');
+        parse_str((string) parse_url($response->json('links.next'), PHP_URL_QUERY), $filters);
+        $this->assertSame(['q' => '0', 'per_page' => '1', 'sort' => 'email', 'direction' => 'desc', 'page' => '2'], $filters);
+        $this->getJson('/api/v1/users?sort=unsupported&direction=unsupported')
+            ->assertUnprocessable()->assertJsonValidationErrors(['sort', 'direction']);
+    }
+
+    public function test_https_cookie_flags_distinguish_session_from_readable_csrf_cookie(): void
+    {
+        config(['session.secure' => true]);
+        $response = $this->get('https://127.0.0.1/sanctum/csrf-cookie')->assertNoContent();
+        $session = $response->getCookie(config('session.cookie'), false);
+        $csrf = $response->getCookie('XSRF-TOKEN', false);
+        $this->assertNotNull($session);
+        $this->assertNotNull($csrf);
+        $this->assertTrue($session->isSecure());
+        $this->assertTrue($session->isHttpOnly());
+        $this->assertSame('lax', $session->getSameSite());
+        $this->assertTrue($csrf->isSecure());
+        $this->assertFalse($csrf->isHttpOnly());
+        $this->assertSame('lax', $csrf->getSameSite());
+    }
+
+    public function test_expired_password_reset_is_rejected_without_changing_the_account(): void
+    {
+        Notification::fake();
+        $user = $this->user('expiring-reset@example.test');
+        $this->postJson('/forgot-password', ['email' => $user->email])->assertNoContent();
+        $notice = Notification::sent($user, ResetPassword::class)->sole();
+        $this->travel((int) config('auth.passwords.users.expire') + 1)->minutes();
+        $this->postJson('/reset-password', [
+            'email' => $user->email,
+            'token' => $notice->token,
+            'password' => 'Synthetic new test password',
+            'password_confirmation' => 'Synthetic new test password',
+        ])->assertUnprocessable()->assertJsonValidationErrors('token');
+        $this->assertSame($user->password, $user->fresh()->password);
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'auth.password_reset', 'subject_id' => $user->id]);
+    }
+
+    public function test_audit_is_correlated_and_does_not_copy_request_values(): void
+    {
+        $actor = $this->admin();
+        $this->signInAs($actor);
+        $response = $this->postJson('/api/v1/users', [
+            'name' => 'Synthetic Audit Person', 'email' => 'audit-subject@example.test',
+            'password' => self::TEST_PASSWORD, 'password_confirmation' => self::TEST_PASSWORD,
+        ])->assertCreated();
+        $id = $response->json('data.id');
+        $idHeader = $response->headers->get('X-Request-ID');
+        $this->assertNotEmpty($idHeader);
+        $this->assertDatabaseHas('audit_logs', [
+            'school_id' => $this->school->id, 'actor_id' => $actor->id, 'subject_type' => 'user',
+            'subject_id' => $id, 'action' => 'user.created', 'request_id' => $idHeader,
+        ]);
+        $context = (string) DB::table('audit_logs')->where('request_id', $idHeader)->value('context');
+        foreach ([self::TEST_PASSWORD, 'audit-subject@example.test', 'Synthetic Audit Person'] as $value) {
+            $this->assertStringNotContainsString($value, $context);
+        }
+        $this->signInAs(User::query()->findOrFail($id));
+        $this->getJson('/api/v1/audit-logs')->assertNotFound();
+    }
+
+    public function test_private_attachment_foundation_does_not_expose_storage_paths_or_public_routes(): void
+    {
+        $attachment = Attachment::query()->create([
+            'school_id' => $this->school->id,
+            'disk' => 'local',
+            'storage_key' => 'fictional/private-fixture.txt',
+            'original_name' => 'private-fixture.txt',
+            'mime_type' => 'text/plain',
+            'size_bytes' => 20,
+        ]);
+        $this->assertArrayNotHasKey('storage_key', $attachment->toArray());
+        $this->assertArrayNotHasKey('disk', $attachment->toArray());
+        $this->assertSame(storage_path('app/private'), config('filesystems.disks.local.root'));
+        $this->assertFalse(config('filesystems.disks.local.serve'));
+        $this->getJson('/api/v1/attachments')->assertNotFound();
+        $this->getJson('/storage/fictional/private-fixture.txt')->assertNotFound();
     }
 
     private function admin(): User

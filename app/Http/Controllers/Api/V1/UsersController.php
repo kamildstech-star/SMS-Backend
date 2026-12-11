@@ -7,7 +7,9 @@ use App\Http\Requests\UserWriteRequest;
 use App\Http\Resources\UserResource;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 final class UsersController
 {
@@ -18,15 +20,19 @@ final class UsersController
             'q' => ['nullable', 'string', 'max:120'],
             'page' => ['sometimes', 'integer', 'min:1', 'max:10000'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'sort' => ['sometimes', 'string', Rule::in(['name', 'email', 'created_at'])],
+            'direction' => ['sometimes', 'string', Rule::in(['asc', 'desc'])],
         ]);
         $query = $request->user()->school->users()->with('roles');
-        if (! empty($filters['q'])) {
+        if (($filters['q'] ?? '') !== '') {
             $pattern = '%'.strtr(mb_strtolower($filters['q']), ['!' => '!!', '%' => '!%', '_' => '!_']).'%';
             $query->where(fn ($q) => $q->whereRaw("LOWER(name) LIKE ? ESCAPE '!'", [$pattern])
                 ->orWhereRaw("LOWER(email) LIKE ? ESCAPE '!'", [$pattern]));
         }
 
-        return UserResource::collection($query->orderBy('name')->orderBy('id')->paginate($filters['per_page'] ?? 20)->withQueryString());
+        return UserResource::collection($query
+            ->orderBy($filters['sort'] ?? 'name', $filters['direction'] ?? 'asc')->orderBy('id')
+            ->paginate($filters['per_page'] ?? 20)->appends(Arr::except($filters, ['page'])));
     }
 
     public function show(Request $request, int $id): UserResource
