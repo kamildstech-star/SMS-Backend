@@ -218,6 +218,7 @@ final class StudentRecords
             StudentData::require((int) $from->section_id !== $data['section_id'], 'section_id', 'Choose a different section.');
             $target = array_intersect_key($data, StudentData::placementRules()) + ['year_id' => (int) $enrollment->year_id];
             StudentData::target($school, $target, (int) $from->id);
+            $this->retainOfficialAttendance($school->id, $from->id, $data['starts_on']);
             StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
             $to = $this->placement($school, $current, $student, $enrollment->id, $target, 'transfer');
             $id = StudentData::insert('student_section_transfers', $school->id, [
@@ -259,6 +260,7 @@ final class StudentRecords
             $future = StudentData::scoped('enrollments', $school->id)->where('student_id', $student)
                 ->whereNot('id', $enrollment->id)->where('starts_on', '>=', $data['starts_on'])->exists();
             abort_if($future, 409, 'A later enrollment is already recorded; an older exit cannot change the student’s current status.');
+            $this->retainOfficialAttendance($school->id, $from->id, $data['starts_on']);
             StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
             StudentData::update('enrollments', $school->id, $enrollment->id, ['status' => $status, 'ends_on' => $data['starts_on']]);
             StudentData::update('students', $school->id, $student, ['status' => $status]);
@@ -267,6 +269,18 @@ final class StudentRecords
 
             return $this->detail($school, $student, $current->allows('guardians.view'));
         });
+    }
+
+    private function retainOfficialAttendance(int $scope, int $placement, string $end): void
+    {
+        $hasConflict = StudentData::scoped('student_attendance_records', $scope)
+            ->join('attendance_sessions as session', fn ($join) => $join
+                ->on('session.school_id', '=', 'student_attendance_records.school_id')
+                ->on('session.id', '=', 'student_attendance_records.session_id'))
+            ->where('student_attendance_records.placement_id', $placement)
+            ->where('student_attendance_records.attendance_date', '>=', $end)
+            ->whereIn('session.status', ['submitted', 'locked'])->exists();
+        abort_if($hasConflict, 409, 'Official attendance exists on or after this effective date. Do not shorten the placement past that history.');
     }
 
     private function enrollmentAndPlacement(School $school, int $student, array $data): array

@@ -49,3 +49,7 @@ Default feature tests run in isolated in-memory SQLite. A separate MySQL CI job 
 ## Phase 4: Fees and collections
 
 See the [safe migration and fee workflow](docs/phase-4-delivery.md) and [Phase 4 API](docs/openapi-phase-4.json). Use matching frontend/backend feature branches. No live payment gateway is configured.
+
+## Phase 5: Student attendance
+
+Use the matching attendance branches of both repositories. See [the attendance workflow and upgrade instructions](docs/phase-5-delivery.md) and the [Phase 5 API contract](docs/openapi-phase-5.json). No outgoing absence notification channel is enabled.

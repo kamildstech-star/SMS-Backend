@@ -47,6 +47,14 @@ final class AcademicIntegrity
                     })->exists();
                     $this->require(! $outside, 'ends_on', 'The year cannot exclude dates already assigned to this year.');
                 }
+                $attendanceOutside = $this->owned('attendance_sessions', $school)->where('year_id', $id)
+                    ->where(fn (Builder $q) => $q->where('attendance_date', '<', $row['starts_on'])
+                        ->orWhere('attendance_date', '>=', $row['ends_on']))->exists();
+                $leaveOutside = $this->owned('student_leave_requests', $school)->where('year_id', $id)->where('status', 'approved')
+                    ->where(fn (Builder $q) => $q->where('starts_on', '<', $row['starts_on'])
+                        ->orWhere('ends_on', '>=', $row['ends_on']))->exists();
+                $this->require(! $attendanceOutside && ! $leaveOutside, 'ends_on',
+                    'The year cannot exclude an attendance register or approved student leave.');
             }
         }
         if ($resource === AcademicResource::Terms && $row['is_active']) {

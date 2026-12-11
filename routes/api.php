@@ -2,11 +2,13 @@
 
 use App\Domain\Academics\AcademicResource;
 use App\Http\Controllers\Api\V1\AcademicsController;
+use App\Http\Controllers\Api\V1\AttendanceOptionsController;
 use App\Http\Controllers\Api\V1\FeeOptionsController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RolesController;
 use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\UsersController;
+use App\Http\Middleware\PrivateAttendanceResponse;
 use App\Http\Middleware\PrivateFinanceResponse;
 use App\Http\Middleware\RequireActiveSession;
 use Illuminate\Support\Facades\Route;
@@ -33,6 +35,13 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
         require __DIR__.'/phase-four-reports.php';
         require __DIR__.'/phase-four-billing.php';
         require __DIR__.'/phase-four-collections.php';
+    });
+
+    Route::middleware(PrivateAttendanceResponse::class)->group(function (): void {
+        Route::get('/attendance/options', AttendanceOptionsController::class);
+        require __DIR__.'/phase-five-registers.php';
+        require __DIR__.'/phase-five-workflows.php';
+        require __DIR__.'/phase-five-reports.php';
     });
 
     Route::prefix('academics')->group(function () {
