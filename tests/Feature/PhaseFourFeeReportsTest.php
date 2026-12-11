@@ -142,6 +142,82 @@ final class PhaseFourFeeReportsTest extends TestCase
             ->assertDontSee('Renamed student after posting')->assertDontSee('BANK-REDACTED');
     }
 
+    public function test_native_pdfs_require_finance_scope_and_generate_distinct_documents(): void
+    {
+        [$school, $reader] = $this->school('pdf-report');
+        [$other, $otherReader] = $this->school('foreign-pdf-report');
+        $fixture = $this->fixture($school, $reader);
+        $foreign = $this->fixture($other, $otherReader);
+        $invoice = self::API.'/fee-invoices/'.$fixture['oct'].'/pdf';
+        $challan = self::API.'/fee-invoices/'.$fixture['oct'].'/challan/pdf';
+        $receipt = self::API.'/fee-payments/'.$fixture['cash'].'/receipt/pdf';
+        foreach ([$invoice, $challan, $receipt] as $path) {
+            $this->get($path)->assertUnauthorized();
+        }
+
+        $clerk = $school->users()->create(['name' => 'Fixture teacher', 'email' => 'pdf-teacher@example.test',
+            'password' => Str::random(40), 'is_active' => true])->refresh();
+        $this->signIn($clerk);
+        foreach ([$invoice, $challan, $receipt] as $path) {
+            $this->get($path)->assertForbidden();
+        }
+        $this->postJson('/logout')->assertNoContent();
+        $this->signIn($reader);
+        $this->flushHeaders()->withHeader('Referer', 'http://127.0.0.1:5173/fees');
+
+        $this->get(self::API.'/fee-invoices/'.$foreign['oct'].'/pdf')->assertNotFound();
+        $this->get(self::API.'/fee-invoices/'.$foreign['oct'].'/challan/pdf')->assertNotFound();
+        $this->get(self::API.'/fee-payments/'.$foreign['cash'].'/receipt/pdf')->assertNotFound();
+        foreach ([
+            $invoice => 'invoice-FEE-002.pdf',
+            $challan => 'challan-FEE-002.pdf',
+            $receipt => 'receipt-RCPT-001.pdf',
+        ] as $path => $name) {
+            $response = $this->get($path)->assertOk()
+                ->assertHeader('Content-Type', 'application/pdf')
+                ->assertHeader('Content-Disposition', 'attachment; filename='.$name)
+                ->assertHeader('Cache-Control', 'no-store, private')
+                ->assertHeader('X-Robots-Tag', 'noindex, nofollow, noarchive')
+                ->assertHeader('X-Content-Type-Options', 'nosniff');
+            $this->assertStringStartsWith('%PDF-', $response->getContent());
+            $this->assertStringEndsWith('%%EOF', trim($response->getContent()));
+        }
+
+        $this->get(self::API.'/fee-invoices/'.$fixture['oct'].'/challan')
+            ->assertOk()
+            ->assertSeeInOrder(['Balance on this challan', 'PKR 3,250.00', 'Earlier unpaid invoices (1)',
+                'PKR 1,050.00', 'Total including earlier unpaid invoices', 'PKR 4,300.00'])
+            ->assertSee('not charged again');
+        $this->get(self::API.'/fee-payments/'.$fixture['cash'].'/receipt')
+            ->assertOk()->assertSeeInOrder(['Correction:', 'FEE-001 (2028-09)', 'PKR 200.00',
+                'Refund:', 'FEE-002 (2028-10)', 'PKR 150.00']);
+        $this->assertDatabaseHas('fee_invoices', ['id' => $fixture['oct'], 'issued_paisa' => 400_000, 'balance_paisa' => 325_000]);
+    }
+
+    public function test_native_a4_invoice_can_exceed_one_page_without_dropping_items(): void
+    {
+        [$school, $reader] = $this->school('pdf-many-items');
+        $fixture = $this->fixture($school, $reader);
+        $id = $fixture['oct'];
+        DB::table('fee_invoice_items')->where('school_id', $school->id)->where('invoice_id', $id)
+            ->update(['amount_paisa' => 371_000]);
+        // Use the maximum supported plan items, with wrapping labels to force a second page.
+        for ($i = 2; $i <= 30; $i++) {
+            DB::table('fee_invoice_items')->insert([
+                'school_id' => $school->id, 'invoice_id' => $id, 'position' => $i,
+                'label' => "Item {$i}: Supplemental classroom materials with fictional monthly curriculum reference and label",
+                'amount_paisa' => 1_000,
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+        $this->signIn($reader);
+        $pdf = $this->get(self::API."/fee-invoices/{$id}/pdf")->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')->getContent();
+        $matches = preg_match_all('/\/Type\s*\/Page\b/', $pdf);
+        $this->assertGreaterThanOrEqual(2, $matches);
+        $this->assertMatchesRegularExpression('/\/MediaBox\s*\[\s*0(?:\.0+)?\s+0(?:\.0+)?\s+595\.[0-9]+\s+841\.[0-9]+\s*\]/', $pdf);
+    }
+
     private function school(string $code): array
     {
         $school = School::query()->create(['code' => $code, 'name' => 'School <Fixture>']);

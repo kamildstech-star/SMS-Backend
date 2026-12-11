@@ -164,17 +164,23 @@ final class FeeReports
         });
     }
 
-    public function challan(School $school, int $id): array
+    public function challan(School $school, int $id, bool $withEarlier = true): array
     {
-        return DB::transaction(function () use ($school, $id) {
+        return DB::transaction(function () use ($school, $id, $withEarlier) {
             $invoice = $this->invoices($school->id, [])->where('i.id', $id)->first();
             abort_if($invoice === null, 404, 'Invoice not found.');
             $items = DB::table('fee_invoice_items')->where('school_id', $school->id)->where('invoice_id', $id)
                 ->orderBy('id')->get(['label', 'amount_paisa'])->all();
 
+            $earlier = $withEarlier ? $this->invoices($school->id, ['student_id' => $invoice->student_id])
+                ->where('i.month', '<', $invoice->month)->where('i.balance_paisa', '>', 0)
+                ->selectRaw('COUNT(*) AS invoice_count, COALESCE(SUM(i.balance_paisa), 0) AS balance_paisa')->first() : null;
+
             return [
                 'record' => $invoice,
                 'items' => $items,
+                'earlier_count' => (int) ($earlier?->invoice_count ?? 0),
+                'earlier_balance_paisa' => (int) ($earlier?->balance_paisa ?? 0),
             ];
         });
     }
@@ -191,17 +197,18 @@ final class FeeReports
             abort_if($receipt === null, 404, 'Receipt not found.');
             $items = $this->paymentAllocations($school->id)->where('p.id', $id)->orderBy('i.id')
                 ->get(['i.invoice_no AS label', 'i.month', 'a.amount_paisa'])->all();
-            $reversals = $this->reversedAllocations($school->id)->where('p.id', $id)
-                ->selectRaw("
-                    COALESCE(SUM(CASE WHEN r.kind = 'refund' THEN ar.amount_paisa ELSE 0 END), 0) AS refunded_paisa,
-                    COALESCE(SUM(CASE WHEN r.kind = 'correction' THEN ar.amount_paisa ELSE 0 END), 0) AS corrected_paisa
-                ")->first();
+            $changes = $this->reversedAllocations($school->id)->where('p.id', $id)
+                ->select('i.id', 'i.invoice_no', 'i.month', 'r.kind')
+                ->selectRaw('SUM(ar.amount_paisa) AS amount_paisa')
+                ->groupBy('i.id', 'i.invoice_no', 'i.month', 'r.kind')
+                ->orderBy('i.id')->orderBy('r.kind')->get();
 
             return [
                 'record' => $receipt,
                 'items' => $items,
-                'refunded' => (int) $reversals->refunded_paisa,
-                'corrected' => (int) $reversals->corrected_paisa,
+                'changes' => $changes->all(),
+                'refunded' => (int) $changes->where('kind', 'refund')->sum('amount_paisa'),
+                'corrected' => (int) $changes->where('kind', 'correction')->sum('amount_paisa'),
             ];
         });
     }

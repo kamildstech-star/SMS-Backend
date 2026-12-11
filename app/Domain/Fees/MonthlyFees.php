@@ -85,7 +85,7 @@ final class MonthlyFees
             StudentData::require($data['cutoff_on'] <= StudentData::today($school), 'cutoff_on', 'The cutoff has not arrived in this school’s timezone.');
             StudentData::require($data['due_on'] >= $data['cutoff_on'], 'due_on', 'The due date cannot be before the cutoff.');
 
-            [$rosterCount, $quotes, $missing] = $this->quote($school->id, $year->id, $data['cutoff_on']);
+            [$rosterCount, $quotes, $missing] = $this->quote($school->id, $year->id, $data['cutoff_on'], $data['month']);
             $total = array_sum(array_column($quotes, 'issued_paisa'));
             $token = hash_hmac('sha256', json_encode([
                 $school->id, $school->name, $current->id, $year->id, $data['month'], $data['cutoff_on'], $data['due_on'], $quotes,
@@ -143,6 +143,7 @@ final class MonthlyFees
             FeeBillingData::authorize($current, 'fees.generate');
             FeeBillingData::requirePKR($school);
             $invoice = StudentData::find('fee_invoices', $school->id, $id);
+            FeeLedgerIntegrity::assertInvoice($school->id, $invoice);
             if ((bool) $invoice->late_applied) {
                 return $this->detail($school->id, $invoice);
             }
@@ -165,7 +166,7 @@ final class MonthlyFees
         });
     }
 
-    private function quote(int $schoolId, int $yearId, string $cutoff): array
+    private function quote(int $schoolId, int $yearId, string $cutoff, string $month): array
     {
         $roster = StudentData::scoped('enrollment_placements', $schoolId)->where('enrollment_placements.year_id', $yearId)
             ->where('enrollment_placements.starts_on', '<=', $cutoff)
@@ -185,6 +186,12 @@ final class MonthlyFees
         StudentData::require($roster->count() <= self::LIMIT, 'year_id', 'This monthly issue exceeds 1,000 placements. Resolve batch capacity before issuing.');
         abort_if($roster->pluck('enrollment_id')->unique()->count() !== $roster->count(), 409,
             'One or more enrollments have overlapping placement history at this cutoff. Resolve that history before issuing.');
+        $students = $roster->pluck('student_id')->unique()->all();
+        abort_if(count($students) !== $roster->count(), 409,
+            'One or more students have multiple billable enrollments at this cutoff. Review the roster before issuing.');
+        abort_if(StudentData::scoped('fee_invoices', $schoolId)->where('month', $month)->whereIn('student_id', $students)->exists(), 409,
+            'One or more selected students already have a fee invoice for this calendar month. Review the existing invoices across academic years before issuing.');
+
         $offeringIds = $roster->pluck('year_class_id')->unique()->all();
         $enrollmentIds = $roster->pluck('enrollment_id')->all();
         $plans = StudentData::scoped('fee_structures', $schoolId)->where('year_id', $yearId)->whereIn('year_class_id', $offeringIds)
@@ -194,6 +201,7 @@ final class MonthlyFees
         $overrides = StudentData::scoped('student_fee_assignments', $schoolId)->where('year_id', $yearId)
             ->whereIn('enrollment_id', $enrollmentIds)->where('starts_on', '<=', $cutoff)->orderBy('starts_on')->orderBy('id')
             ->get()->keyBy('enrollment_id');
+        // A new award revision supersedes the previous one; expiry does not revive older awards.
         $concessions = StudentData::scoped('fee_concessions', $schoolId)->where('year_id', $yearId)->whereIn('enrollment_id', $enrollmentIds)
             ->where('starts_on', '<=', $cutoff)->orderBy('starts_on')->orderBy('id')->get()->keyBy('enrollment_id');
 
@@ -227,7 +235,7 @@ final class MonthlyFees
             StudentData::require($discount <= $base, 'concessions',
                 'A concession is greater than the applicable fee plan. Add a corrected concession revision before issuing.');
             if ($discount > 0) {
-                $lines[] = ['fee_head_id' => null, 'label' => 'Fee concession', 'amount_paisa' => -$discount];
+                $lines[] = ['fee_head_id' => null, 'label' => $concession->kind === 'scholarship' ? 'Fee scholarship' : 'Fee concession', 'amount_paisa' => -$discount];
             }
             $quoted[] = [
                 'enrollment_id' => (int) $placement->enrollment_id, 'student_id' => (int) $placement->student_id,

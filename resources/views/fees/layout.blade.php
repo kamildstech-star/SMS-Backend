@@ -24,6 +24,24 @@
         @media (max-width: 380px) { body { padding: 6px; } dl { grid-template-columns: 1fr; row-gap: 1px; } dd { margin-bottom: 4px; } }
         @media print { body { padding: 0; margin: 0; max-width: none; background: white; color: black; font-size: 12pt; } main { padding: 0; border: 0; } .screen-only { display: none; } tr { break-inside: avoid; } thead { display: table-header-group; } }
     </style>
+    @if ($forPdf ?? false)
+        <style>
+            body { max-width: none; margin: 0; padding: 0; font: 10pt/1.45 "DejaVu Sans", sans-serif; }
+            main { padding: 0; border: 0; }
+            h1 { font-size: 18pt; }
+            .label { font-size: 8.5pt; }
+            dl { display: block; margin-bottom: 10pt; }
+            dt { float: left; clear: left; width: 116pt; font-size: 9pt; }
+            dd { display: block; margin: 0 0 2pt 122pt; font-size: 9pt; }
+            table { clear: both; table-layout: fixed; }
+            thead { display: table-header-group; }
+            th, td { padding: 4pt; word-wrap: break-word; }
+            tr { page-break-inside: avoid; }
+            .totals { page-break-inside: avoid; }
+            footer { font-size: 8pt; }
+            .screen-only { display: none; }
+        </style>
+    @endif
 </head>
 <body>
 <main>

@@ -2,16 +2,18 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Domain\Fees\FeePdf;
 use App\Domain\Fees\FeeReports;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 
 final class FeeReportsController
 {
-    public function __construct(private readonly FeeReports $reports) {}
+    public function __construct(private readonly FeeReports $reports, private readonly FeePdf $pdf) {}
 
     public function dashboard(Request $request): JsonResponse
     {
@@ -64,6 +66,21 @@ final class FeeReportsController
         return $this->printPage('receipt', $this->reports->receipt($this->school($request), $id));
     }
 
+    public function invoicePdf(Request $request, int $id): Response
+    {
+        return $this->pdfPage('invoice', $this->reports->challan($this->school($request), $id, withEarlier: false));
+    }
+
+    public function challanPdf(Request $request, int $id): Response
+    {
+        return $this->pdfPage('challan', $this->reports->challan($this->school($request), $id));
+    }
+
+    public function receiptPdf(Request $request, int $id): Response
+    {
+        return $this->pdfPage('receipt', $this->reports->receipt($this->school($request), $id));
+    }
+
     private function school(Request $request): School
     {
         $user = $request->user('web');
@@ -90,18 +107,40 @@ final class FeeReportsController
 
     private function printPage(string $document, array $data): Response
     {
-        return response()->view('fees.'.$document, $data + [
+        return response()->view('fees.'.$document, $data + $this->documentFormat(false), headers: [
+            'Cache-Control' => 'private, no-store',
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+        ]);
+    }
+
+    private function pdfPage(string $document, array $data): Response
+    {
+        $record = $data['record'];
+        $reference = preg_replace('/[^a-zA-Z0-9_-]/', '-', (string) ($record->invoice_no ?? $record->receipt_no));
+        $filename = $document.'-'.$reference.'.pdf';
+        $html = view('fees.'.$document, $data + $this->documentFormat(true))->render();
+
+        return response($this->pdf->render($html), headers: [
+            'Cache-Control' => 'private, no-store',
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => HeaderUtils::makeDisposition('attachment', $filename),
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
+        ]);
+    }
+
+    private function documentFormat(bool $forPdf): array
+    {
+        return [
+            'forPdf' => $forPdf,
             'money' => static function (int|string $amount): string {
                 $value = (int) $amount;
                 $units = strrev(implode(',', str_split(strrev((string) intdiv(abs($value), 100)), 3)));
 
                 return ($value < 0 ? '-PKR ' : 'PKR ').$units.'.'.str_pad((string) (abs($value) % 100), 2, '0', STR_PAD_LEFT);
             },
-        ], headers: [
-            'Cache-Control' => 'private, no-store',
-            'Content-Type' => 'text/html; charset=UTF-8',
-            'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-            'X-Robots-Tag' => 'noindex, nofollow, noarchive',
-        ]);
+        ];
     }
 }

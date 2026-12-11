@@ -21,7 +21,7 @@ final class FeeBillingData
 
     public static function money(int $minimum = 0): array
     {
-        return ['required', 'integer', 'min:'.$minimum, 'max:'.FeeAccess::MAX_PAISA];
+        return ['required', 'integer:strict', 'min:'.$minimum, 'max:'.FeeAccess::MAX_PAISA];
     }
 
     public static function year(School $school, int $id, bool $write = false): object

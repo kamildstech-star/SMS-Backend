@@ -26,8 +26,12 @@
         <table class="totals">
             <caption class="label">Subsequent changes on record</caption>
             <tbody>
-                <tr><th scope="row">Refunds recorded</th><td>{{ $money($refunded) }}</td></tr>
-                <tr><th scope="row">Corrections recorded</th><td>{{ $money($corrected) }}</td></tr>
+                @foreach ($changes as $change)
+                    <tr><th scope="row">{{ $change->kind === 'refund' ? 'Refund' : 'Correction' }}:
+                        {{ $change->invoice_no }} ({{ $change->month }})</th><td>{{ $money($change->amount_paisa) }}</td></tr>
+                @endforeach
+                <tr><th scope="row">Total refunds recorded</th><td>{{ $money($refunded) }}</td></tr>
+                <tr><th scope="row">Total corrections recorded</th><td>{{ $money($corrected) }}</td></tr>
             </tbody>
             <tfoot><tr><th scope="row">Remaining from this payment</th><td>{{ $money((int) $record->amount_paisa - $refunded - $corrected) }}</td></tr></tfoot>
         </table>

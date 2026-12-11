@@ -22,6 +22,10 @@ final class FeeCollections
 
     private const REVERSALS = 'fee_reversals';
 
+    private const ALLOCATIONS = 'fee_payment_allocations';
+
+    private const REFUND_ALLOCATIONS = 'fee_refund_allocations';
+
     public function __construct(
         private readonly AccessAdministration $access,
         private readonly FeeCashierShifts $shifts,
@@ -46,24 +50,24 @@ final class FeeCollections
         $row = $this->paymentQuery($school)->where('fee_payments.id', $id)->first();
         abort_unless($row, 404, 'Payment not found in this school.');
 
-        $allocations = FeeCollectionData::table('fee_payment_allocations', $school)
-            ->join('fee_invoices', function ($join): void {
-                $join->on('fee_invoices.id', '=', 'fee_payment_allocations.invoice_id')
-                    ->on('fee_invoices.school_id', '=', 'fee_payment_allocations.school_id');
-            })
-            ->where('fee_payment_allocations.payment_id', $id)
-            ->select('fee_payment_allocations.id', 'fee_payment_allocations.invoice_id', 'fee_invoices.invoice_no', 'fee_payment_allocations.amount_paisa')
-            ->selectSub(DB::table('fee_allocation_reversals')->selectRaw('COALESCE(SUM(amount_paisa), 0)')
-                ->whereColumn('fee_allocation_reversals.school_id', 'fee_payment_allocations.school_id')
-                ->whereColumn('fee_allocation_reversals.allocation_id', 'fee_payment_allocations.id'), 'reversed_paisa')
-            ->orderBy('fee_payment_allocations.id')->get();
+        $allocations = $this->paymentAllocations($school, $id)->get();
+        $needsLegacyReview = $this->legacyRefundPending($school, $id);
         $reversals = FeeCollectionData::table(self::REVERSALS, $school)->where('payment_id', $id)
             ->orderBy('id')->get();
 
         return $this->projectPayment($row, $actor) + [
-            'allocations' => $allocations->map(fn (object $line) => FeeCollectionData::project($line, [
-                'id', 'invoice_id', 'invoice_no', 'amount_paisa', 'reversed_paisa',
-            ]))->all(),
+            'allocations' => $allocations->map(function (object $line) use ($needsLegacyReview): array {
+                $remaining = (int) $line->amount_paisa - (int) $line->reversed_paisa;
+
+                return FeeCollectionData::project($line, [
+                    'id', 'invoice_id', 'invoice_no', 'month', 'amount_paisa', 'reversed_paisa', 'reserved_paisa',
+                ]) + [
+                    'allocation_id' => (int) $line->id,
+                    'remaining_paisa' => $remaining,
+                    'refundable_paisa' => $needsLegacyReview ? 0 : max(0, $remaining - (int) $line->reserved_paisa),
+                ];
+            })->all(),
+            'legacy_refund_pending' => $needsLegacyReview,
             'reversals' => $reversals->map($this->projectReversal(...))->all(),
         ];
     }
@@ -133,7 +137,7 @@ final class FeeCollections
                 ->whereIn('id', array_keys($allocations))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             StudentData::require($invoices->count() === count($allocations), 'allocations', 'Choose invoices belonging to this student and school.');
             foreach ($allocations as $invoice => $line) {
-                $this->checkBalance($invoices[$invoice]);
+                FeeLedgerIntegrity::assertInvoice($school->id, $invoices[$invoice]);
                 StudentData::require($line <= (int) $invoices[$invoice]->balance_paisa, 'allocations',
                     'A selected invoice has a smaller current outstanding balance. Refresh and allocate again.');
             }
@@ -192,7 +196,7 @@ final class FeeCollections
                 return $this->projectAdjustment($previous) + ['replayed' => true];
             }
             $invoice = StudentData::find(self::INVOICES, $school->id, $data['invoice_id']);
-            $this->checkBalance($invoice);
+            FeeLedgerIntegrity::assertInvoice($school->id, $invoice);
             StudentData::require((int) $invoice->balance_paisa + $amount >= 0, 'amount_paisa',
                 'This reduction would leave the invoice below its net collected amount. Reverse or refund the appropriate payment first.');
             StudentData::require((int) $invoice->balance_paisa + (int) $invoice->net_paid_paisa + $amount <= FeeCollectionData::MAX_PAISA,
@@ -239,7 +243,11 @@ final class FeeCollections
             ->when(isset($filter['status']), fn (Builder $q) => $q->where('fee_refunds.status', $filter['status']))
             ->orderByDesc('fee_refunds.id');
 
-        return StudentData::page($query, $filter, fn (array $rows) => array_map($this->projectRefund(...), $rows));
+        return StudentData::page($query, $filter, function (array $rows) use ($actor): array {
+            $lines = $this->refundLines($actor->school_id, $rows);
+
+            return array_map(fn (object $row) => $this->projectRefund($row, $lines[$row->id] ?? []), $rows);
+        });
     }
 
     public function requestRefund(User $actor, array $input): array
@@ -248,29 +256,73 @@ final class FeeCollections
         $data = StudentData::validate($input, [
             'payment_id' => StudentData::id(), 'amount_paisa' => FeeCollectionData::money(),
             'reason' => ['required', 'string', 'max:500'], 'client_key' => FeeCollectionData::key(),
+            'allocations' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:25'],
+            'allocations.*' => ['required', 'array:allocation_id,amount_paisa'],
+            'allocations.*.allocation_id' => ['required', 'integer:strict', 'min:1', 'distinct'],
+            'allocations.*.amount_paisa' => FeeCollectionData::money(),
         ]);
         $amount = (int) $data['amount_paisa'];
+        $selection = [];
+        foreach ($data['allocations'] ?? [] as $line) {
+            $id = (int) $line['allocation_id'];
+            StudentData::require(! isset($selection[$id]), 'allocations', 'Select each original allocation only once.');
+            $selection[$id] = (int) $line['amount_paisa'];
+        }
+        StudentData::require($selection === [] || array_sum($selection) === $amount, 'allocations',
+            'Selected refund allocations must add to the exact refund amount.');
+        ksort($selection, SORT_NUMERIC);
         $key = strtolower($data['client_key']);
 
-        return $this->access->write($actor, function (School $school, User $current) use ($data, $amount, $key) {
+        return $this->access->write($actor, function (School $school, User $current) use ($data, $amount, $key, $selection) {
             FeeAccess::require($current, 'fees.view', 'fees.refunds.request');
+            $schoolId = $school->id;
             $paymentId = $data['payment_id'];
-            $hash = FeeCollectionData::hash([$current->id, $paymentId, $amount, $data['reason']]);
-            $existing = FeeCollectionData::saved(self::REFUNDS, $school->id, $key, $hash);
+            $inputHash = [$current->id, $paymentId, $amount, $data['reason']];
+            $hash = FeeCollectionData::hash([...$inputHash, $selection]);
+            $existing = FeeCollectionData::table(self::REFUNDS, $schoolId)->where('client_key', $key)->first();
             if ($existing) {
-                return $this->refund($school->id, (int) $existing->id) + ['replayed' => true];
+                // An exact pre-audit retry can retrieve its existing record, but cannot pin or post anything.
+                $legacyRetry = $selection === [] && hash_equals((string) $existing->request_hash, FeeCollectionData::hash($inputHash));
+                abort_unless($legacyRetry || hash_equals((string) $existing->request_hash, $hash), 409,
+                    'This operation key was already used for a different request.');
+
+                return $this->refund($schoolId, (int) $existing->id) + ['replayed' => true];
             }
-            $payment = StudentData::find(self::PAYMENTS, $school->id, $paymentId);
-            $available = $this->remaining($school->id, $payment) - $this->pending($school->id, $paymentId);
+            $payment = StudentData::find(self::PAYMENTS, $schoolId, $paymentId);
+            abort_if($this->legacyRefundPending($schoolId, $paymentId), 409,
+                'Review the previous refund request before requesting another refund against this payment.');
+            $available = $this->remaining($schoolId, $payment) - $this->pending($schoolId, $paymentId);
             StudentData::require($amount <= $available, 'amount_paisa',
                 'The requested refund exceeds funds remaining after existing refunds and reservations.');
-            $id = FeeCollectionData::insert(self::REFUNDS, $school->id, [
+
+            $original = $this->paymentAllocations($schoolId, $paymentId)->get()->keyBy('id');
+            if ($selection === []) {
+                StudentData::require($original->count() === 1, 'allocations',
+                    'Choose which original invoice allocations this refund should reopen.');
+                $selection = [(int) $original->first()->id => $amount];
+            }
+            foreach ($selection as $allocationId => $portion) {
+                $allocation = $original->get($allocationId);
+                StudentData::require($allocation !== null, 'allocations', 'Choose allocations from this original payment.');
+                $capacity = (int) $allocation->amount_paisa - (int) $allocation->reversed_paisa - (int) $allocation->reserved_paisa;
+                StudentData::require($portion <= $capacity, 'allocations',
+                    'A selected allocation no longer has enough refundable funds after other refunds and reservations.');
+                FeeLedgerIntegrity::assertInvoice($schoolId, StudentData::find(self::INVOICES, $schoolId, (int) $allocation->invoice_id));
+            }
+            $id = FeeCollectionData::insert(self::REFUNDS, $schoolId, [
                 'payment_id' => $paymentId, 'amount_paisa' => $amount, 'reason' => $data['reason'], 'status' => 'requested',
                 'requested_by' => $current->id, 'client_key' => $key, 'request_hash' => $hash,
             ]);
-            Audit::record($school->id, $current->id, 'fees.refund_requested', self::REFUNDS, $id, ['payment_id' => $paymentId]);
+            foreach ($selection as $allocationId => $portion) {
+                FeeCollectionData::insert(self::REFUND_ALLOCATIONS, $schoolId, [
+                    'payment_id' => $paymentId, 'refund_id' => $id, 'allocation_id' => $allocationId, 'amount_paisa' => $portion,
+                ]);
+            }
+            Audit::record($schoolId, $current->id, 'fees.refund_requested', self::REFUNDS, $id, [
+                'payment_id' => $paymentId, 'allocation_count' => count($selection),
+            ]);
 
-            return $this->refund($school->id, $id) + ['replayed' => false];
+            return $this->refund($schoolId, $id) + ['replayed' => false];
         });
     }
 
@@ -292,14 +344,19 @@ final class FeeCollections
             if ($replayStatus === $target && (int) $refund->reviewed_by === (int) $current->id && $refund->decision_reason === $reason) {
                 return $this->refund($school->id, $id) + ['replayed' => true];
             }
-            abort_unless($refund->status === 'requested', 409, 'Only a requested refund can be reviewed.');
+            // Approvals from before allocation pinning require explicit rejection and a newly reviewed request.
+            $legacyApproved = $refund->status === 'approved' && $target === 'rejected'
+                && ! FeeCollectionData::table(self::REFUND_ALLOCATIONS, $school->id)->where('refund_id', $id)->exists()
+                && ! FeeCollectionData::table(self::REVERSALS, $school->id)->where('refund_id', $id)->exists();
+            abort_unless($refund->status === 'requested' || $legacyApproved, 409, 'Only a requested refund can be reviewed.');
             if ($target === 'approved') {
+                $this->verifiedSelection($school->id, $refund, checkInvoices: true);
                 $payment = StudentData::find(self::PAYMENTS, $school->id, (int) $refund->payment_id);
                 abort_unless($this->remaining($school->id, $payment) >= $this->pending($school->id, (int) $payment->id),
                     409, 'Refund reservations exceed the remaining original payment.');
             }
             FeeCollectionData::table(self::REFUNDS, $school->id)->where('id', $id)->update([
-                'status' => $target, 'approved_by' => $target === 'approved' ? $current->id : null,
+                'status' => $target, 'approved_by' => $target === 'approved' ? $current->id : $refund->approved_by,
                 'reviewed_by' => $current->id, 'decision_reason' => $reason, 'reviewed_at' => now(), 'updated_at' => now(),
             ]);
             Audit::record($school->id, $current->id, 'fees.refund_'.$target, self::REFUNDS, $id);
@@ -333,7 +390,8 @@ final class FeeCollections
             $payment = StudentData::find(self::PAYMENTS, $school->id, (int) $refund->payment_id);
             $amount = (int) $refund->amount_paisa;
             abort_unless($this->remaining($school->id, $payment) >= $amount, 409, 'The original payment no longer has sufficient unreversed funds.');
-            $this->writeReversal($school, $current, $payment, 'refund', $amount, $refund->reason, $key, $hash, $id);
+            $selection = $this->verifiedSelection($school->id, $refund);
+            $this->writeReversal($school, $current, $payment, 'refund', $amount, $refund->reason, $key, $hash, $id, $selection);
             FeeCollectionData::table(self::REFUNDS, $school->id)->where('id', $id)->update([
                 'status' => 'settled', 'settlement_reference' => $evidence, 'settled_by' => $current->id,
                 'settled_at' => now(), 'updated_at' => now(),
@@ -354,29 +412,29 @@ final class FeeCollections
         string $key,
         string $hash,
         ?int $refund = null,
+        array $selection = [],
     ): array {
         $schoolId = $school->id;
         $paymentId = (int) $payment->id;
         abort_unless($payment->currency === 'PKR', 409, 'Phase 4 can only record PKR.');
         $date = StudentData::today($school);
         $shift = $payment->method === 'cash' ? $this->shifts->requireOpen($school, $actor, $date, $amount) : null;
-        $allocations = FeeCollectionData::table('fee_payment_allocations', $schoolId)->where('payment_id', $paymentId)
-            ->orderBy('invoice_id')->orderBy('id')->get();
+        abort_if($refund !== null && $selection === [], 409, 'This refund requires a reviewed allocation selection.');
+        $allocations = $this->paymentAllocations($schoolId, $paymentId)
+            ->when($refund !== null, fn (Builder $query) => $query->whereIn(self::ALLOCATIONS.'.id', array_keys($selection)))
+            ->get();
         $left = $amount;
         $unwinds = [];
         foreach ($allocations as $allocation) {
-            if ($left === 0) {
-                break;
-            }
-            $already = (int) FeeCollectionData::table('fee_allocation_reversals', $schoolId)
-                ->where('allocation_id', $allocation->id)->sum('amount_paisa');
-            $available = (int) $allocation->amount_paisa - $already;
+            $available = (int) $allocation->amount_paisa - (int) $allocation->reversed_paisa;
             abort_if($available < 0, 409, 'The original allocation ledger requires review.');
-            $portion = min($available, $left);
+            // A targeted refund may reopen only the reviewed amounts on the selected original invoices.
+            $portion = $refund === null ? $available : $selection[$allocation->id];
+            abort_unless($portion <= $available && $portion <= $left, 409, 'The reviewed refund allocations no longer reconcile.');
             if ($portion > 0) {
                 $invoice = StudentData::find(self::INVOICES, $schoolId, (int) $allocation->invoice_id);
                 abort_unless((int) $invoice->student_id === (int) $payment->student_id, 409, 'The original allocation scope requires review.');
-                $this->checkBalance($invoice);
+                FeeLedgerIntegrity::assertInvoice($schoolId, $invoice);
                 abort_unless((int) $invoice->net_paid_paisa >= $portion, 409, 'The original invoice ledger requires review.');
                 $unwinds[] = [$allocation, $invoice, $portion];
                 $left -= $portion;
@@ -400,6 +458,66 @@ final class FeeCollections
         ]);
 
         return $this->projectReversal(StudentData::find(self::REVERSALS, $schoolId, $id));
+    }
+
+    private function paymentAllocations(int $school, int $payment): Builder
+    {
+        $original = self::ALLOCATIONS;
+        $pins = self::REFUND_ALLOCATIONS;
+
+        return FeeCollectionData::table($original, $school)
+            ->join(self::INVOICES, function ($join) use ($original): void {
+                $join->on('fee_invoices.id', '=', $original.'.invoice_id')
+                    ->on('fee_invoices.school_id', '=', $original.'.school_id');
+            })
+            ->where($original.'.payment_id', $payment)
+            ->select($original.'.id', $original.'.invoice_id', 'fee_invoices.invoice_no', 'fee_invoices.month', $original.'.amount_paisa')
+            ->selectSub(DB::table('fee_allocation_reversals')->selectRaw('COALESCE(SUM(amount_paisa), 0)')
+                ->whereColumn('fee_allocation_reversals.school_id', $original.'.school_id')
+                ->whereColumn('fee_allocation_reversals.payment_id', $original.'.payment_id')
+                ->whereColumn('fee_allocation_reversals.allocation_id', $original.'.id'), 'reversed_paisa')
+            ->selectSub(DB::table($pins)->selectRaw('COALESCE(SUM(fee_refund_allocations.amount_paisa), 0)')
+                ->join(self::REFUNDS, function ($join) use ($pins): void {
+                    $join->on('fee_refunds.school_id', '=', $pins.'.school_id')
+                        ->on('fee_refunds.payment_id', '=', $pins.'.payment_id')
+                        ->on('fee_refunds.id', '=', $pins.'.refund_id');
+                })
+                ->whereColumn($pins.'.school_id', $original.'.school_id')
+                ->whereColumn($pins.'.payment_id', $original.'.payment_id')
+                ->whereColumn($pins.'.allocation_id', $original.'.id')
+                ->whereIn('fee_refunds.status', ['requested', 'approved']), 'reserved_paisa')
+            ->orderBy($original.'.id');
+    }
+
+    private function legacyRefundPending(int $school, int $payment): bool
+    {
+        return FeeCollectionData::table(self::REFUNDS, $school)->where('payment_id', $payment)
+            ->whereIn('status', ['requested', 'approved'])
+            ->whereNotExists(DB::table(self::REFUND_ALLOCATIONS)->selectRaw('1')
+                ->whereColumn('fee_refund_allocations.school_id', 'fee_refunds.school_id')
+                ->whereColumn('fee_refund_allocations.payment_id', 'fee_refunds.payment_id')
+                ->whereColumn('fee_refund_allocations.refund_id', 'fee_refunds.id'))->exists();
+    }
+
+    private function verifiedSelection(int $school, object $refund, bool $checkInvoices = false): array
+    {
+        $selection = FeeCollectionData::table(self::REFUND_ALLOCATIONS, $school)
+            ->where('refund_id', $refund->id)->where('payment_id', $refund->payment_id)
+            ->pluck('amount_paisa', 'allocation_id')->map(fn ($paisa) => (int) $paisa)->all();
+        abort_unless($selection !== [] && array_sum($selection) === (int) $refund->amount_paisa, 409,
+            'This refund requires a reviewed allocation selection. Reject the old request and request it again for specific invoices.');
+        $original = $this->paymentAllocations($school, (int) $refund->payment_id)->get()->keyBy('id');
+        foreach ($selection as $allocationId => $portion) {
+            $allocation = $original->get($allocationId);
+            abort_unless($allocation && $portion > 0 && $portion <= (int) $allocation->reserved_paisa
+                && (int) $allocation->reserved_paisa <= (int) $allocation->amount_paisa - (int) $allocation->reversed_paisa,
+                409, 'The reviewed refund allocations no longer reconcile.');
+            if ($checkInvoices) {
+                FeeLedgerIntegrity::assertInvoice($school, StudentData::find(self::INVOICES, $school, (int) $allocation->invoice_id));
+            }
+        }
+
+        return $selection;
     }
 
     private function pending(int $school, int $payment): int
@@ -492,15 +610,76 @@ final class FeeCollections
         $refund = $this->refundQuery($school)->where('fee_refunds.id', $id)->first();
         abort_unless($refund, 404, 'Refund not found in this school.');
 
-        return $this->projectRefund($refund);
+        return $this->projectRefund($refund, $this->refundLines($school, [$refund])[$id] ?? []);
     }
 
-    private function projectRefund(object $row): array
+    private function refundLines(int $school, array $refunds): array
+    {
+        if ($refunds === []) {
+            return [];
+        }
+        $pins = self::REFUND_ALLOCATIONS;
+        $rows = FeeCollectionData::table($pins, $school)->whereIn($pins.'.refund_id', array_column($refunds, 'id'))
+            ->join(self::ALLOCATIONS, function ($join) use ($pins): void {
+                $join->on('fee_payment_allocations.school_id', '=', $pins.'.school_id')
+                    ->on('fee_payment_allocations.payment_id', '=', $pins.'.payment_id')
+                    ->on('fee_payment_allocations.id', '=', $pins.'.allocation_id');
+            })
+            ->join(self::INVOICES, function ($join): void {
+                $join->on('fee_invoices.school_id', '=', 'fee_payment_allocations.school_id')
+                    ->on('fee_invoices.id', '=', 'fee_payment_allocations.invoice_id');
+            })
+            ->orderBy($pins.'.allocation_id')
+            ->get([$pins.'.refund_id', $pins.'.allocation_id', $pins.'.amount_paisa', 'fee_invoices.id as invoice_id',
+                'fee_invoices.invoice_no', 'fee_invoices.month']);
+        $result = [];
+        foreach ($rows as $row) {
+            $result[$row->refund_id][] = $this->projectRefundLine($row);
+        }
+
+        // Do not synthesize future targets from legacy data. For settled legacy records, show only what was actually posted.
+        $legacy = [];
+        foreach ($refunds as $refund) {
+            if ($refund->status === 'settled' && $refund->reversal_id !== null && ! isset($result[$refund->id])) {
+                $legacy[(int) $refund->reversal_id] = (int) $refund->id;
+            }
+        }
+        if ($legacy !== []) {
+            $reversals = FeeCollectionData::table('fee_allocation_reversals', $school)
+                ->whereIn('fee_allocation_reversals.reversal_id', array_keys($legacy))
+                ->join(self::ALLOCATIONS, function ($join): void {
+                    $join->on('fee_payment_allocations.school_id', '=', 'fee_allocation_reversals.school_id')
+                        ->on('fee_payment_allocations.payment_id', '=', 'fee_allocation_reversals.payment_id')
+                        ->on('fee_payment_allocations.id', '=', 'fee_allocation_reversals.allocation_id');
+                })
+                ->join(self::INVOICES, function ($join): void {
+                    $join->on('fee_invoices.school_id', '=', 'fee_payment_allocations.school_id')
+                        ->on('fee_invoices.id', '=', 'fee_payment_allocations.invoice_id');
+                })->orderBy('fee_allocation_reversals.allocation_id')
+                ->get(['fee_allocation_reversals.reversal_id', 'fee_allocation_reversals.allocation_id',
+                    'fee_allocation_reversals.amount_paisa', 'fee_invoices.id as invoice_id', 'fee_invoices.invoice_no', 'fee_invoices.month']);
+            foreach ($reversals as $row) {
+                $result[$legacy[$row->reversal_id]][] = $this->projectRefundLine($row);
+            }
+        }
+
+        return $result;
+    }
+
+    private function projectRefundLine(object $row): array
+    {
+        return FeeCollectionData::project($row, ['allocation_id', 'invoice_id', 'invoice_no', 'month', 'amount_paisa']);
+    }
+
+    private function projectRefund(object $row, array $allocations): array
     {
         return FeeCollectionData::project($row, [
             'id', 'payment_id', 'student_id', 'student_name', 'receipt_no', 'method', 'amount_paisa', 'status', 'reason',
             'decision_reason', 'requested_by', 'approved_by', 'reviewed_by', 'settled_by', 'settlement_reference', 'reversal_id',
             'reviewed_at', 'settled_at', 'created_at',
-        ]);
+        ]) + [
+            'allocations' => $allocations,
+            'requires_allocation_review' => $allocations === [] && in_array($row->status, ['requested', 'approved'], true),
+        ];
     }
 }

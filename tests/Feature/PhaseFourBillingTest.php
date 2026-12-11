@@ -8,7 +8,9 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
@@ -132,6 +134,11 @@ final class PhaseFourBillingTest extends TestCase
         $this->assertDatabaseHas('fee_adjustments', ['invoice_id' => $id, 'kind' => 'late', 'amount_paisa' => 15000]);
         $this->assertDatabaseHas('fee_invoices', ['invoice_no' => 'FEE-000001', 'issued_paisa' => 308500]);
         $this->assertDatabaseCount('fee_invoice_items', 1);
+
+        // A stale flag alone must not allow a second source adjustment.
+        DB::table('fee_invoices')->where('id', $id)->update(['late_applied' => false]);
+        $this->postJson(self::ROOT."/fee-invoices/{$id}/late-fee")->assertConflict();
+        $this->assertDatabaseCount('fee_adjustments', 1);
     }
 
     public function test_finance_grants_and_school_scope_and_cutoff_are_enforced_on_billing_routes(): void
@@ -164,6 +171,122 @@ final class PhaseFourBillingTest extends TestCase
         $this->getJson(self::ROOT.'/fee-invoices')->assertOk()->assertJsonPath('meta.total', 0);
         $this->getJson(self::ROOT."/fee-invoices/{$id}")->assertNotFound();
         $this->generate($period)->assertForbidden();
+    }
+
+    public function test_scholarship_is_a_fixed_nonstacking_directive_with_an_immutable_invoice_label(): void
+    {
+        $head = $this->feeHead();
+        $this->plan($head, $this->offeringA, 100001)->assertCreated();
+        [$student, $enrollment] = $this->student('Fictional award recipient');
+        $award = ['enrollment_id' => $enrollment, 'amount_paisa' => 25007, 'starts_on' => '2028-09-01', 'reason' => 'Fictional fixed award'];
+        $this->postJson(self::ROOT.'/fee-concessions', $award + ['kind' => 'unknown'])->assertUnprocessable()
+            ->assertJsonValidationErrors('kind');
+        $this->postJson(self::ROOT.'/fee-concessions', $award + ['kind' => 'scholarship'])->assertCreated()
+            ->assertJsonPath('data.kind', 'scholarship');
+        $this->getJson(self::ROOT."/fee-concessions?enrollment_id={$enrollment}")->assertOk()
+            ->assertJsonPath('data.0.kind', 'scholarship')->assertJsonPath('data.0.amount_paisa', 25007);
+
+        $september = $this->period('2028-09');
+        $preview = $this->generate($september)->assertOk()->assertJsonPath('data.total_paisa', 74994);
+        $id = $this->generate($september, 'issue', $preview->json('data.preview_token'))->assertCreated()->json('data.invoice_ids.0');
+
+        $this->postJson(self::ROOT.'/fee-concessions', array_replace($award, ['amount_paisa' => 30009, 'starts_on' => '2028-10-01']))
+            ->assertCreated()->assertJsonPath('data.kind', 'concession');
+        $october = $this->period('2028-10');
+        $next = $this->generate($october)->assertOk()->assertJsonPath('data.total_paisa', 69992);
+        $id2 = $this->generate($october, 'issue', $next->json('data.preview_token'))->assertCreated()->json('data.invoice_ids.0');
+        $this->getJson(self::ROOT."/fee-invoices/{$id2}")->assertOk()->assertJsonPath('data.student_id', $student)
+            ->assertJsonPath('data.discount_paisa', 30009)->assertJsonPath('data.items.1.label', 'Fee concession');
+        $this->getJson(self::ROOT."/fee-invoices/{$id}")->assertOk()->assertJsonPath('data.discount_paisa', 25007)
+            ->assertJsonPath('data.items.1.label', 'Fee scholarship')->assertJsonPath('data.items.1.amount_paisa', -25007)
+            ->assertJsonPath('data.balance_paisa', 74994);
+    }
+
+    public function test_billing_writes_require_json_integer_paisa_and_bound_amounts_without_rounding(): void
+    {
+        $head = $this->feeHead();
+        $plan = ['year_id' => $this->year, 'year_class_id' => $this->offeringA, 'name' => 'Synthetic exact minor units',
+            'starts_on' => '2028-08-01'];
+        foreach ([true, '42', 3.5] as $value) {
+            $this->postJson(self::ROOT.'/fee-structures', $plan + ['items' => [['fee_head_id' => $head, 'amount_paisa' => $value]]])
+                ->assertUnprocessable()->assertJsonValidationErrors('items.0.amount_paisa');
+        }
+        $this->postJson(self::ROOT.'/fee-structures', $plan + [
+            'items' => [['fee_head_id' => $head, 'amount_paisa' => 9_000_000_000]], 'late_fee_paisa' => 1,
+        ])->assertUnprocessable()->assertJsonValidationErrors('items');
+        $this->postJson(self::ROOT.'/fee-structures', $plan + [
+            'items' => [['fee_head_id' => $head, 'amount_paisa' => 9_000_000_000]], 'late_fee_paisa' => 0,
+        ])->assertCreated()->assertJsonPath('data.items.0.amount_paisa', 9_000_000_000);
+        $this->assertDatabaseCount('fee_structures', 1);
+    }
+
+    public function test_late_fee_does_not_post_when_invoice_projections_disagree_with_the_ledger(): void
+    {
+        $head = $this->feeHead();
+        $this->plan($head, $this->offeringA, 300001, late: 10001)->assertCreated();
+        $this->student('Fictional projection fixture');
+        $period = $this->period('2028-10');
+        $preview = $this->generate($period)->assertOk();
+        $id = $this->generate($period, 'issue', $preview->json('data.preview_token'))->assertCreated()->json('data.invoice_ids.0');
+
+        // Only corrupt this synthetic fixture. The header still adds up, but the
+        // supposed 5-paisa adjustment does not exist in the immutable ledger.
+        DB::table('fee_invoices')->where('id', $id)->update(['adjustments_paisa' => 5, 'balance_paisa' => 300006]);
+        $this->postJson(self::ROOT."/fee-invoices/{$id}/late-fee")->assertConflict();
+        $this->assertDatabaseCount('fee_adjustments', 0);
+        $this->assertDatabaseHas('fee_invoices', ['id' => $id, 'late_applied' => false, 'balance_paisa' => 300006]);
+    }
+
+    public function test_same_student_cannot_be_billed_twice_for_one_calendar_month_after_year_rollover(): void
+    {
+        // School years can meet halfway through a calendar month.
+        $this->patchJson(self::ROOT."/academics/years/{$this->year}", ['ends_on' => '2028-10-05'])->assertOk();
+        $head = $this->feeHead();
+        $this->plan($head, $this->offeringA, 300000)->assertCreated();
+        [$student] = $this->student('Fictional year-rollover student');
+        $firstPeriod = $this->period('2028-10');
+        $firstQuote = $this->generate($firstPeriod)->assertOk()->assertJsonPath('data.total_paisa', 300000);
+        $firstId = $this->generate($firstPeriod, 'issue', $firstQuote->json('data.preview_token'))->assertCreated()->json('data.invoice_ids.0');
+
+        $this->year = $this->postJson(self::ROOT.'/academics/years', [
+            'code' => 'MID', 'name' => 'Fictional next year', 'starts_on' => '2028-10-05', 'ends_on' => '2029-08-01',
+        ])->assertCreated()->json('data.id');
+        [$this->offeringA, $this->sectionA] = $this->classSection('R');
+        $this->plan($head, $this->offeringA, 400000, '2028-10-05')->assertCreated();
+        $enrollments = $this->postJson(self::ROOT."/students/{$student}/enrollments", [
+            'year_id' => $this->year, 'year_class_id' => $this->offeringA, 'section_id' => $this->sectionA, 'starts_on' => '2028-10-05',
+        ])->assertCreated()->json('data.enrollments');
+        $enrollment = collect($enrollments)->firstWhere('year_id', $this->year)['id'];
+        $secondPeriod = array_replace($this->period('2028-10'), ['cutoff_on' => '2028-10-06']);
+        $this->generate($secondPeriod)->assertConflict()
+            ->assertJsonPath('message', 'One or more selected students already have a fee invoice for this calendar month. Review the existing invoices across academic years before issuing.');
+        $this->generate($secondPeriod, 'issue')->assertConflict();
+        $this->assertDatabaseCount('fee_periods', 1);
+        $this->assertDatabaseCount('fee_invoices', 1);
+        $this->generate($firstPeriod, 'issue')->assertOk()->assertJsonPath('data.replayed', true)
+            ->assertJsonPath('data.invoice_ids', [$firstId])->assertJsonPath('data.total_paisa', 300000);
+
+        $first = (array) DB::table('fee_invoices')->where('id', $firstId)->first();
+        unset($first['id']);
+        try {
+            DB::transaction(function () use ($first, $enrollment, $secondPeriod): void {
+                // The second enrollment, class, section and period are all valid.
+                // Only the independent student/month DB constraint rejects this fixture.
+                $period = DB::table('fee_periods')->insertGetId($secondPeriod + ['school_id' => $this->school->id, 'created_by' => $this->admin->id]);
+                DB::table('fee_invoices')->insert(array_replace($first, [
+                    'year_id' => $this->year, 'year_class_id' => $this->offeringA, 'section_id' => $this->sectionA,
+                    'enrollment_id' => $enrollment, 'period_id' => $period, 'fee_structure_id' => null,
+                    'invoice_no' => 'FEE-LOCK-TEST', 'cutoff_on' => $secondPeriod['cutoff_on'],
+                ]));
+            });
+            $this->fail('The database accepted a duplicate monthly invoice.');
+        } catch (QueryException $exception) {
+            $this->assertSame('23000', $exception->errorInfo[0]);
+            $this->assertMatchesRegularExpression('/fee_invoice_student_month_once|fee_invoices\.school_id, fee_invoices\.student_id, fee_invoices\.month/', $exception->getMessage());
+        }
+        $this->assertDatabaseCount('fee_periods', 1);
+        $this->assertDatabaseCount('fee_invoices', 1);
+        $this->assertDatabaseHas('fee_invoices', ['id' => $firstId, 'student_id' => $student, 'month' => '2028-10', 'issued_paisa' => 300000]);
     }
 
     private function feeHead(): int

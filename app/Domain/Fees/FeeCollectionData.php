@@ -25,7 +25,7 @@ final class FeeCollectionData
 
     public static function money(int $minimum = 1): array
     {
-        return ['required', 'integer', 'between:'.$minimum.','.self::MAX_PAISA];
+        return ['required', 'integer:strict', 'between:'.$minimum.','.self::MAX_PAISA];
     }
 
     public static function key(): array

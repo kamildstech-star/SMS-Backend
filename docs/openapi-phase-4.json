@@ -579,6 +579,15 @@
                   },
                   "reason": {
                     "$ref": "#/components/schemas/Reason"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "concession",
+                      "scholarship"
+                    ],
+                    "default": "concession",
+                    "description": "Classification of a fixed PKR award. Latest effective classification wins; awards are not stacked."
                   }
                 }
               }
@@ -1275,6 +1284,44 @@
         }
       }
     },
+    "/api/v1/fee-invoices/{id}/challan/pdf": {
+      "get": {
+        "summary": "Payable challan PDF with separately listed earlier unpaid invoices",
+        "description": "Private, no-store attachment. Requires a valid school session and fees.view. Does not create, pay, reverse or adjust a ledger entry.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A4 PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "No matching record in this school"
+          }
+        }
+      }
+    },
     "/api/v1/fee-invoices/{id}/late-fee": {
       "post": {
         "summary": "Post the configured late fee to an overdue invoice once",
@@ -1347,6 +1394,44 @@
           },
           "429": {
             "description": "Retry later"
+          }
+        }
+      }
+    },
+    "/api/v1/fee-invoices/{id}/pdf": {
+      "get": {
+        "summary": "Frozen issued fee invoice PDF",
+        "description": "Private, no-store attachment. Requires a valid school session and fees.view. Does not create, pay, reverse or adjust a ledger entry.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A4 PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "No matching record in this school"
           }
         }
       }
@@ -1667,6 +1752,44 @@
         }
       }
     },
+    "/api/v1/fee-payments/{id}/receipt/pdf": {
+      "get": {
+        "summary": "Payment receipt PDF and any subsequent reversal references",
+        "description": "Private, no-store attachment. Requires a valid school session and fees.view. Does not create, pay, reverse or adjust a ledger entry.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A4 PDF",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "No matching record in this school"
+          }
+        }
+      }
+    },
     "/api/v1/fee-payments/{id}/reverse": {
       "post": {
         "summary": "Reverse unreversed payment balance by audited correction",
@@ -1894,7 +2017,7 @@
       },
       "post": {
         "summary": "Request a refund against a posted payment",
-        "description": "Required grants: fees.view, fees.refunds.request. Records are school-scoped; financial history is not public.",
+        "description": "Required grants: fees.view, fees.refunds.request. Records are school-scoped; financial history is not public. Request snapshots the original allocations; no automatic retargeting at settlement.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1919,6 +2042,27 @@
                   },
                   "client_key": {
                     "$ref": "#/components/schemas/ClientKey"
+                  },
+                  "allocations": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 25,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "allocation_id",
+                        "amount_paisa"
+                      ],
+                      "properties": {
+                        "allocation_id": {
+                          "$ref": "#/components/schemas/Id"
+                        },
+                        "amount_paisa": {
+                          "$ref": "#/components/schemas/Money"
+                        }
+                      }
+                    },
+                    "description": "Required for a split receipt. Select original allocations and sum exactly to the requested amount. Single-allocation receipts can omit the selection; the server pins that one allocation."
                   }
                 }
               }
@@ -1999,7 +2143,7 @@
     "/api/v1/fee-refunds/{id}/{action}": {
       "post": {
         "summary": "Approve/reject as a different user or record evidence of externally settled refund",
-        "description": "Required grants: fees.view, fees.refunds.approve or fees.refunds.settle depending on action. Records are school-scoped; financial history is not public.",
+        "description": "Required grants: fees.view, fees.refunds.approve or fees.refunds.settle depending on action. Records are school-scoped; financial history is not public. Requests created without allocation details before this update require reopening as a new, reviewed request and cannot be silently settled.",
         "parameters": [
           {
             "in": "path",

@@ -18,7 +18,7 @@ final class FeeCatalog
 
     private const ASSIGNMENT = ['id', 'student_id', 'year_id', 'enrollment_id', 'fee_structure_id', 'starts_on', 'created_by'];
 
-    private const CONCESSION = ['id', 'student_id', 'year_id', 'enrollment_id', 'starts_on', 'ends_on', 'amount_paisa', 'reason', 'created_by'];
+    private const CONCESSION = ['id', 'student_id', 'year_id', 'enrollment_id', 'starts_on', 'ends_on', 'kind', 'amount_paisa', 'reason', 'created_by'];
 
     public function __construct(private readonly AccessAdministration $access) {}
 
@@ -144,6 +144,7 @@ final class FeeCatalog
         $rules = ['enrollment_id' => StudentData::id(), 'starts_on' => StudentData::date()];
         $rules += $concession ? ['ends_on' => ['nullable', ...array_slice(StudentData::date(), 1)],
             'reason' => ['required', 'string', 'max:500'], 'amount_paisa' => FeeBillingData::money(),
+            'kind' => ['sometimes', 'required', 'string', 'in:concession,scholarship'],
         ] : ['fee_structure_id' => StudentData::id()];
         $data = StudentData::validate($input, $rules);
 
@@ -163,7 +164,7 @@ final class FeeCatalog
                 $end = $data['ends_on'] ?? null;
                 StudentData::require($end === null || ($end > $data['starts_on'] && $end <= $year->ends_on),
                     'ends_on', 'End date must be after the start and no later than the year end.');
-                $data['amount_paisa'] = (int) $data['amount_paisa'];
+                $data['kind'] ??= 'concession';
             } else {
                 $offering = StudentData::scoped('enrollment_placements', $school->id)->where('enrollment_id', $enrollment->id)
                     ->where('starts_on', '<=', $data['starts_on'])
@@ -176,7 +177,8 @@ final class FeeCatalog
             $id = StudentData::insert($table, $school->id, $data + [
                 'student_id' => $enrollment->student_id, 'year_id' => $year->id, 'created_by' => $current->id,
             ]);
-            Audit::record($school->id, $current->id, $concession ? 'fees.concession_created' : 'fees.assignment_created', $table, $id);
+            Audit::record($school->id, $current->id, $concession ? 'fees.concession_created' : 'fees.assignment_created', $table, $id,
+                $concession ? ['kind' => $data['kind']] : []);
 
             return FeeBillingData::project(StudentData::find($table, $school->id, $id), $concession ? self::CONCESSION : self::ASSIGNMENT);
         });
