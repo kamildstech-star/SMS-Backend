@@ -24,6 +24,9 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
     Route::get('/permissions', [RolesController::class, 'permissions']);
     Route::get('/settings', [SettingsController::class, 'show']);
     Route::patch('/settings', [SettingsController::class, 'update']);
+    require __DIR__.'/phase-three-core.php';
+    require __DIR__.'/phase-three-io.php';
+
     Route::prefix('academics')->group(function () {
         $resource = implode('|', array_column(AcademicResource::cases(), 'value'));
         $id = '[1-9][0-9]{0,17}';

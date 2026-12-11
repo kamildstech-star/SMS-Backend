@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "School Management System API",
-    "version": "1.0.0-phase2",
-    "description": "Phases 1–2. The same school scope and session/CSRF rules apply to all academics routes. Use the SPA's same-origin proxy and Accept: application/json. Initialize CSRF with GET /sanctum/csrf-cookie before session writes. Laravel validation errors contain field arrays. X-Request-ID is a server-generated correlation identifier. No bearer tokens or public registration."
+    "version": "1.0.0-phase3",
+    "description": "Phases 1–3. Admissions and student records are internal staff workflows only. The same school scope and session/CSRF rules apply to all academics routes. Use the SPA's same-origin proxy and Accept: application/json. Initialize CSRF with GET /sanctum/csrf-cookie before session writes. Laravel validation errors contain field arrays. X-Request-ID is a server-generated correlation identifier. No bearer tokens or public registration."
   },
   "servers": [
     {
@@ -4840,6 +4840,3541 @@
           }
         ]
       }
+    },
+    "/api/v1/admissions/summary": {
+      "get": {
+        "summary": "Admissions status counts",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionSummary"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/enquiries": {
+      "get": {
+        "summary": "List admission enquiries",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdmissionEnquiry"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create admission enquiries",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionEnquiry"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "student_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "contact_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "contact_phone": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "student_name",
+                  "contact_name",
+                  "contact_phone"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admissions/enquiries/{id}": {
+      "get": {
+        "summary": "Read one record",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionEnquiry"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Update a scoped record",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionEnquiry"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "student_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "contact_name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "contact_phone": {
+                    "type": "string",
+                    "maxLength": 32
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "closed"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions": {
+      "get": {
+        "summary": "List admission applications",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdmissionApplication"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "submitted",
+                "in_review",
+                "approved",
+                "rejected"
+              ]
+            }
+          },
+          {
+            "name": "year_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create admission applications",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "date_of_birth": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "contact_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "contact_phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "enquiry_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  },
+                  "year_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "year_class_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "section_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "guardians": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "guardian_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "relationship": {
+                          "type": "string",
+                          "maxLength": 48
+                        }
+                      },
+                      "required": [
+                        "guardian_id",
+                        "relationship"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "name",
+                  "date_of_birth",
+                  "year_id",
+                  "year_class_id",
+                  "section_id",
+                  "starts_on"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admissions/{id}": {
+      "get": {
+        "summary": "Read one record",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Update a scoped record",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "date_of_birth": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "contact_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "contact_phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  },
+                  "enquiry_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  },
+                  "year_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "year_class_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "section_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "guardians": {
+                    "type": "array",
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "guardian_id": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "relationship": {
+                          "type": "string",
+                          "maxLength": 48
+                        }
+                      },
+                      "required": [
+                        "guardian_id",
+                        "relationship"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/submit": {
+      "post": {
+        "summary": "Submit application",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/review": {
+      "post": {
+        "summary": "Review application",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/approve": {
+      "post": {
+        "summary": "Approve application",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/reject": {
+      "post": {
+        "summary": "Reject application",
+        "tags": [
+          "Admissions"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdmissionApplication"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/options": {
+      "get": {
+        "summary": "Read school-scoped placement choices",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentPlacementOptions"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ]
+      }
+    },
+    "/api/v1/students": {
+      "get": {
+        "summary": "List students",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StudentRecord"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "inactive",
+                "active",
+                "withdrawn",
+                "graduated"
+              ]
+            }
+          },
+          {
+            "name": "year_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create students",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "date_of_birth": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "contact_phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "name",
+                  "date_of_birth"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/students/{id}": {
+      "get": {
+        "summary": "Read one record",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Update a scoped record",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "date_of_birth": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "contact_phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/enrollments": {
+      "post": {
+        "summary": "Create one annual enrollment and first placement",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "year_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "year_class_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "section_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  }
+                },
+                "required": [
+                  "year_id",
+                  "year_class_id",
+                  "section_id",
+                  "starts_on"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/transfers": {
+      "post": {
+        "summary": "Record a scoped transfer",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enrollment_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "from_placement_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "year_class_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "section_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "enrollment_id",
+                  "from_placement_id",
+                  "starts_on",
+                  "reason",
+                  "year_class_id",
+                  "section_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/withdraw": {
+      "post": {
+        "summary": "Record a scoped withdrawal",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enrollment_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "from_placement_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "enrollment_id",
+                  "from_placement_id",
+                  "starts_on",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/graduate": {
+      "post": {
+        "summary": "Record a scoped graduation",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enrollment_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "from_placement_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "starts_on": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "enrollment_id",
+                  "from_placement_id",
+                  "starts_on",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/guardians": {
+      "get": {
+        "summary": "List guardians",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StudentGuardianRecord"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Create guardians",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/guardians/{id}": {
+      "get": {
+        "summary": "Read one record",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "patch": {
+        "summary": "Update a scoped record",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianRecord"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  },
+                  "phone": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "email",
+                    "maxLength": 254
+                  },
+                  "address": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 500
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/guardians": {
+      "get": {
+        "summary": "List student guardian relationships",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StudentGuardianLink"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Link an existing guardian to a student",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianLink"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "guardian_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 48
+                  },
+                  "is_primary": {
+                    "type": "boolean"
+                  },
+                  "can_pick_up": {
+                    "type": "boolean"
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "guardian_id",
+                  "relationship"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/guardians/{linkId}": {
+      "patch": {
+        "summary": "Edit relationship metadata only",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianLink"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "relationship": {
+                    "type": "string",
+                    "maxLength": 48
+                  },
+                  "is_primary": {
+                    "type": "boolean"
+                  },
+                  "can_pick_up": {
+                    "type": "boolean"
+                  },
+                  "notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 1000
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/guardians/{linkId}/verify": {
+      "post": {
+        "summary": "Verify a relationship decision and record a reason",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianLink"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "school_record",
+                      "in_person",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "reason",
+                  "method"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/guardians/{linkId}/revoke": {
+      "post": {
+        "summary": "Revoke a relationship decision and record a reason",
+        "tags": [
+          "Guardians"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentGuardianLink"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/documents": {
+      "get": {
+        "summary": "List metadata for authorized parent record",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PrivateSchoolDocument"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Upload one private PDF, JPEG or PNG document up to 5 MiB",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PrivateSchoolDocument"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "413": {
+            "$ref": "#/components/responses/PhaseThreeError413"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "identity",
+                      "address",
+                      "prior_school",
+                      "consent",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/admissions/{id}/documents/{docId}/download": {
+      "get": {
+        "summary": "Download a private attachment for this exact parent record",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "200": {
+            "description": "Private attachment. Never rendered inline.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename=…"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-store"
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "docId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/documents": {
+      "get": {
+        "summary": "List metadata for authorized parent record",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PrivateSchoolDocument"
+                      }
+                    },
+                    "meta": {
+                      "$ref": "#/components/schemas/AcademicPageMeta"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Upload one private PDF, JPEG or PNG document up to 5 MiB",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PrivateSchoolDocument"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "413": {
+            "$ref": "#/components/responses/PhaseThreeError413"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "$ref": "#/components/responses/PhaseThreeError422"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "identity",
+                      "address",
+                      "prior_school",
+                      "consent",
+                      "other"
+                    ]
+                  }
+                },
+                "required": [
+                  "file",
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/{id}/documents/{docId}/download": {
+      "get": {
+        "summary": "Download a private attachment for this exact parent record",
+        "tags": [
+          "Private documents"
+        ],
+        "responses": {
+          "200": {
+            "description": "Private attachment. Never rendered inline.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename=…"
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "private, no-store"
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "404": {
+            "$ref": "#/components/responses/PhaseThreeError404"
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "docId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/students/import": {
+      "post": {
+        "summary": "Preview or commit UTF-8 CSV intake (200 rows, 512 KiB)",
+        "tags": [
+          "Students"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentImportResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/PhaseThreeError401"
+          },
+          "403": {
+            "$ref": "#/components/responses/PhaseThreeError403"
+          },
+          "409": {
+            "$ref": "#/components/responses/PhaseThreeError409"
+          },
+          "413": {
+            "$ref": "#/components/responses/PhaseThreeError413"
+          },
+          "419": {
+            "$ref": "#/components/responses/PhaseThreeError419"
+          },
+          "422": {
+            "description": "Invalid CSV or rows rejected without committing; fix the affected fields and preview again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "$ref": "#/components/schemas/StudentImportResult"
+                        }
+                      },
+                      "required": [
+                        "message",
+                        "data"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/PhaseThreeError429"
+          },
+          "201": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StudentImportResult"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": [],
+            "csrfHeader": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  },
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "preview",
+                      "commit"
+                    ]
+                  },
+                  "preview_token": {
+                    "type": "string",
+                    "description": "Required for commit; never store in browser persistence."
+                  },
+                  "request_key": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for an idempotent commit."
+                  }
+                },
+                "required": [
+                  "file",
+                  "mode"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6400,6 +9935,794 @@
           }
         },
         "additionalProperties": false
+      },
+      "AdmissionSummary": {
+        "type": "object",
+        "properties": {
+          "open_enquiries": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "draft": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "submitted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "in_review": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approved": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "rejected": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "open_enquiries",
+          "draft",
+          "submitted",
+          "in_review",
+          "approved",
+          "rejected"
+        ]
+      },
+      "AdmissionEnquiry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string"
+          },
+          "student_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "contact_name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "contact_phone": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "student_name",
+          "status"
+        ]
+      },
+      "AdmissionApplication": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "reference": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "submitted",
+              "in_review",
+              "approved",
+              "rejected"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "student_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "decision_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date"
+          },
+          "contact_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "contact_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "enquiry_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "year_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "year_class_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "section_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "guardians": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "properties": {
+                "guardian_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "relationship": {
+                  "type": "string",
+                  "maxLength": 48
+                }
+              },
+              "required": [
+                "guardian_id",
+                "relationship"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "year_name": {
+            "type": "string"
+          },
+          "class_name": {
+            "type": "string"
+          },
+          "section_name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "status",
+          "version",
+          "student_id",
+          "name",
+          "date_of_birth",
+          "year_id",
+          "year_class_id",
+          "section_id",
+          "starts_on"
+        ]
+      },
+      "EnrollmentPlacement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "year_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "year_class_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "section_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "year_name": {
+            "type": "string"
+          },
+          "class_name": {
+            "type": "string"
+          },
+          "section_name": {
+            "type": "string"
+          },
+          "ends_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "id",
+          "year_id",
+          "year_class_id",
+          "section_id",
+          "starts_on",
+          "ends_on"
+        ]
+      },
+      "EnrollmentTransfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from_placement_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "to_placement_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "StudentEnrollment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "year_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "year_name": {
+            "type": "string"
+          },
+          "year_status": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "ends_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "placements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentPlacement"
+            }
+          },
+          "transfers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EnrollmentTransfer"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "year_id",
+          "status",
+          "starts_on",
+          "placements"
+        ]
+      },
+      "StudentStatusEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "from_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_status": {
+            "type": "string",
+            "enum": [
+              "inactive",
+              "active",
+              "withdrawn",
+              "graduated"
+            ]
+          },
+          "starts_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "StudentGuardianRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "maxLength": 254
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "StudentGuardianLink": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "student_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "guardian_name": {
+            "type": "string"
+          },
+          "verification_status": {
+            "type": "string",
+            "enum": [
+              "unverified",
+              "verified",
+              "revoked"
+            ]
+          },
+          "verified_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "guardian_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "relationship": {
+            "type": "string",
+            "maxLength": 48
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "can_pick_up": {
+            "type": "boolean"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "id",
+          "guardian_id",
+          "relationship",
+          "verification_status"
+        ]
+      },
+      "StudentRecord": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "admission_no": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "date_of_birth": {
+            "type": "string",
+            "format": "date"
+          },
+          "contact_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "email",
+            "maxLength": 254
+          },
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 500
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "inactive",
+              "active",
+              "withdrawn",
+              "graduated"
+            ]
+          },
+          "current_placement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EnrollmentPlacement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enrollments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentEnrollment"
+            }
+          },
+          "guardians": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentGuardianLink"
+            }
+          },
+          "status_history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentStatusEvent"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "admission_no",
+          "name",
+          "date_of_birth",
+          "status"
+        ]
+      },
+      "StudentPlacementOptions": {
+        "type": "object",
+        "properties": {
+          "current_year_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "starts_on": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "ends_on": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "status": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "year_classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "year_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                }
+              }
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "year_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "year_class_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 160
+                },
+                "capacity": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 1
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "current_year_id",
+          "years",
+          "year_classes",
+          "sections"
+        ]
+      },
+      "PrivateSchoolDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "identity",
+              "address",
+              "prior_school",
+              "consent",
+              "other"
+            ]
+          },
+          "filename": {
+            "type": "string"
+          },
+          "mime_type": {
+            "type": "string",
+            "enum": [
+              "application/pdf",
+              "image/jpeg",
+              "image/png"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "filename",
+          "mime_type",
+          "size_bytes",
+          "created_at"
+        ]
+      },
+      "StudentImportResult": {
+        "type": "object",
+        "properties": {
+          "total_rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "valid_rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "invalid_rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "row": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "errors": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "required": [
+                "row",
+                "errors"
+              ]
+            }
+          },
+          "preview_token": {
+            "type": "string"
+          },
+          "batch_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_rows": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "replayed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "total_rows",
+          "valid_rows",
+          "invalid_rows",
+          "errors"
+        ]
       }
     },
     "responses": {
@@ -6472,6 +10795,86 @@
             }
           }
         }
+      },
+      "PhaseThreeError401": {
+        "description": "Sign-in required",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError403": {
+        "description": "Action not permitted",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError404": {
+        "description": "Record not found within the authorized school and parent record",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError409": {
+        "description": "State conflict or closed academic year; review and retry deliberately",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError413": {
+        "description": "Upload exceeds the server limit",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError419": {
+        "description": "CSRF token missing or expired",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError422": {
+        "description": "Invalid input; inspect field errors",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PhaseThreeError429": {
+        "description": "Rate limited",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
       }
     }
   },
@@ -6479,6 +10882,22 @@
     {
       "name": "Academics",
       "description": "Phase 2 Academic configuration. Reads require academics.view; configuration writes require academics.manage (also retain view for interactive workflows). Activation and closure require the matching capability and the School Admin role. Eligibility needs one active term and one active section on an active class offering. Compatibility endpoint aliases are listed in phase-2-api.md."
+    },
+    {
+      "name": "Admissions",
+      "description": "Internal enquiries, applications, review and staff decisions. No public intake endpoint."
+    },
+    {
+      "name": "Students",
+      "description": "School-scoped students, annual enrollments, dated placements, history and CSV intake."
+    },
+    {
+      "name": "Guardians",
+      "description": "Staff-managed guardian records and per-student verification. No portal identity or legal determination."
+    },
+    {
+      "name": "Private documents",
+      "description": "Authorized multipart upload and download only. No public file URL."
     }
   ]
 }

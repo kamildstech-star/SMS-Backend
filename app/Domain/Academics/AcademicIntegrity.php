@@ -39,7 +39,7 @@ final class AcademicIntegrity
             $overlaps = $this->overlap($this->owned('academic_years', $school), $row['starts_on'], $row['ends_on'], $id);
             $this->require(! $overlaps, 'starts_on', 'Academic years cannot overlap.');
             if ($id !== null && ($row['starts_on'] !== $previous->starts_on || $row['ends_on'] !== $previous->ends_on)) {
-                foreach (['academic_terms', 'school_holidays', 'teacher_assignments'] as $table) {
+                foreach (['academic_terms', 'school_holidays', 'teacher_assignments', 'enrollments', 'enrollment_placements'] as $table) {
                     $outside = $this->owned($table, $school)->where('year_id', $id)->where(function (Builder $q) use ($row) {
                         $q->where('starts_on', '<', $row['starts_on'])
                             ->orWhere('starts_on', '>=', $row['ends_on'])
