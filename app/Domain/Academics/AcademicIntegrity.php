@@ -2,6 +2,7 @@
 
 namespace App\Domain\Academics;
 
+use App\Domain\Assessments\AssessmentHistory;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -55,7 +56,14 @@ final class AcademicIntegrity
                         ->orWhere('ends_on', '>=', $row['ends_on']))->exists();
                 $this->require(! $attendanceOutside && ! $leaveOutside, 'ends_on',
                     'The year cannot exclude an attendance register or approved student leave.');
+                $this->require(! AssessmentHistory::outsidePeriod($school, 'year_id', $id, $row['starts_on'], $row['ends_on']),
+                    'ends_on', 'The year cannot exclude a scheduled assessment or its roster date.');
             }
+        }
+        if ($resource === AcademicResource::Terms && $id !== null
+            && ($row['starts_on'] !== $previous->starts_on || $row['ends_on'] !== $previous->ends_on)) {
+            $this->require(! AssessmentHistory::outsidePeriod($school, 'term_id', $id, $row['starts_on'], $row['ends_on']),
+                'ends_on', 'The term cannot exclude a scheduled assessment or its roster date.');
         }
         if ($resource === AcademicResource::Terms && $row['is_active']) {
             $scope = $this->owned('academic_terms', $school)->where('year_id', $row['year_id'])->where('is_active', true);

@@ -3,6 +3,7 @@
 namespace App\Domain\Access;
 
 use App\Domain\Academics\AcademicCatalog;
+use App\Domain\Assessments\AssessmentPermissions;
 use App\Domain\Attendance\AttendanceAccess;
 use App\Domain\Fees\FeeAccess;
 use App\Domain\Students\StudentAccess;
@@ -31,6 +32,7 @@ final class AccessCatalog
         ...StudentAccess::CAPABILITIES,
         ...FeeAccess::CAPABILITIES,
         ...AttendanceAccess::CAPABILITIES,
+        ...AssessmentPermissions::CAPABILITIES,
     ];
 
     public static function initialize(): School

@@ -3,6 +3,7 @@
 namespace App\Domain\Students;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\Assessments\AssessmentHistory;
 use App\Models\School;
 use App\Models\User;
 use App\Support\Audit;
@@ -219,6 +220,7 @@ final class StudentRecords
             $target = array_intersect_key($data, StudentData::placementRules()) + ['year_id' => (int) $enrollment->year_id];
             StudentData::target($school, $target, (int) $from->id);
             $this->retainOfficialAttendance($school->id, $from->id, $data['starts_on']);
+            AssessmentHistory::retainsPlacement($school->id, $from->id, $data['starts_on']);
             StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
             $to = $this->placement($school, $current, $student, $enrollment->id, $target, 'transfer');
             $id = StudentData::insert('student_section_transfers', $school->id, [
@@ -244,31 +246,40 @@ final class StudentRecords
 
         return $this->access->write($actor, function (School $school, User $current) use ($student, $capability, $status, $data) {
             StudentAccess::require($current, 'students.view', $capability);
-            $profile = StudentData::find('students', $school->id, $student);
-            [$enrollment, $from, $year] = $this->enrollmentAndPlacement($school, $student, $data);
-            if ($enrollment->status === $status && $from->ends_on === $data['starts_on']) {
-                $identical = StudentData::scoped('student_status_history', $school->id)->where('enrollment_id', $enrollment->id)
-                    ->where('to_status', $status)->where('effective_on', $data['starts_on'])->where('reason', $data['reason'])->exists();
-                abort_unless($identical, 409, 'The enrollment lifecycle action was already recorded.');
-
-                return $this->detail($school, $student, $current->allows('guardians.view'));
-            }
-            abort_unless($enrollment->status === 'active' && $from->ends_on === null, 409, 'Reload the active enrollment and original placement before recording an exit.');
-            StudentData::require($data['starts_on'] > $from->starts_on && $data['starts_on'] <= $year->ends_on,
-                'starts_on', 'Exit must be after the original placement starts and on or before the academic year end.');
-            StudentData::require($data['starts_on'] <= StudentData::today($school), 'starts_on', 'Record a withdrawal or graduation only after its effective date arrives.');
-            $future = StudentData::scoped('enrollments', $school->id)->where('student_id', $student)
-                ->whereNot('id', $enrollment->id)->where('starts_on', '>=', $data['starts_on'])->exists();
-            abort_if($future, 409, 'A later enrollment is already recorded; an older exit cannot change the student’s current status.');
-            $this->retainOfficialAttendance($school->id, $from->id, $data['starts_on']);
-            StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
-            StudentData::update('enrollments', $school->id, $enrollment->id, ['status' => $status, 'ends_on' => $data['starts_on']]);
-            StudentData::update('students', $school->id, $student, ['status' => $status]);
-            $this->history($school, $current, $student, $profile->status, $status, $data['starts_on'], $data['reason'], $enrollment->id, $enrollment->year_id);
-            Audit::record($school->id, $current->id, 'students.'.$status, 'students', $student, ['enrollment_id' => (int) $enrollment->id]);
+            $this->exitWithinLock($school, $current, $student, $status, $data);
 
             return $this->detail($school, $student, $current->allows('guardians.view'));
         });
+    }
+
+    /** Internal only: callers authorize the lifecycle action inside the shared school write lock. */
+    public function exitWithinLock(School $school, User $current, int $student, string $status, array $data): void
+    {
+        abort_unless(in_array($status, ['withdrawn', 'graduated'], true), 404);
+        $profile = StudentData::find('students', $school->id, $student);
+        [$enrollment, $from, $year] = $this->enrollmentAndPlacement($school, $student, $data);
+        if ($enrollment->status === $status && $from->ends_on === $data['starts_on']) {
+            $identical = StudentData::scoped('student_status_history', $school->id)->where('enrollment_id', $enrollment->id)
+                ->where('to_status', $status)->where('effective_on', $data['starts_on'])->where('reason', $data['reason'])->exists();
+            abort_unless($identical, 409, 'The enrollment lifecycle action was already recorded.');
+
+            return;
+        }
+        abort_unless($enrollment->status === 'active' && $from->ends_on === null, 409, 'Reload the active enrollment and original placement before recording an exit.');
+        StudentData::require($data['starts_on'] > $from->starts_on && $data['starts_on'] <= $year->ends_on,
+            'starts_on', 'Exit must be after the original placement starts and on or before the academic year end.');
+        StudentData::require($data['starts_on'] <= StudentData::today($school), 'starts_on', 'Record a withdrawal or graduation only after its effective date arrives.');
+        $future = StudentData::scoped('enrollments', $school->id)->where('student_id', $student)
+            ->whereNot('id', $enrollment->id)->where('starts_on', '>=', $data['starts_on'])->exists();
+        abort_if($future, 409, 'A later enrollment is already recorded; an older exit cannot change the student’s current status.');
+        $this->retainOfficialAttendance($school->id, $from->id, $data['starts_on']);
+        AssessmentHistory::retainsPlacement($school->id, $from->id, $data['starts_on']);
+        StudentData::update('enrollment_placements', $school->id, $from->id, ['ends_on' => $data['starts_on']]);
+        StudentData::update('enrollments', $school->id, $enrollment->id, ['status' => $status, 'ends_on' => $data['starts_on']]);
+        StudentData::update('students', $school->id, $student, ['status' => $status]);
+        $this->history($school, $current, $student, $profile->status, $status, $data['starts_on'], $data['reason'], $enrollment->id, $enrollment->year_id);
+        Audit::record($school->id, $current->id, 'students.'.$status, 'students', $student, ['enrollment_id' => (int) $enrollment->id]);
+
     }
 
     private function retainOfficialAttendance(int $scope, int $placement, string $end): void

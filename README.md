@@ -1,6 +1,6 @@
 # School Management System API
 
-Laravel 12 + Sanctum backend for a single-school staff workspace with Phase 1 access control, Phase 2 academic configuration, and Phase 3 admissions and student records. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). Phase 4 adds fees and collections; Phase 5 adds staff attendance, leave, corrections and reports. Portals and external notification delivery are not included. See the [Phase 5 setup and policy guide](docs/phase-5-delivery.md).
+Laravel 12 + Sanctum backend for a single-school staff workspace with Phase 1 access control, Phase 2 academic configuration, and Phase 3 admissions and student records. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). Phase 4 adds fees and collections; Phase 5 adds staff attendance, leave, corrections and reports. Phase 6 adds staff exam scheduling, results and year-end transitions. Portals and external notification delivery are not included. See the [Phase 5 setup and policy guide](docs/phase-5-delivery.md).
 
 ## Local development (PHP 8.2 / Windows or Unix)
 
@@ -53,3 +53,7 @@ See the [safe migration and fee workflow](docs/phase-4-delivery.md) and [Phase 4
 ## Phase 5: Student attendance
 
 Use the matching attendance branches of both repositories. See [the attendance workflow and upgrade instructions](docs/phase-5-delivery.md) and the [Phase 5 API contract](docs/openapi-phase-5.json). No outgoing absence notification channel is enabled.
+
+## Phase 6: Exams, results and promotions
+
+Use matching Phase 6 branches. See the [workflows and upgrade guide](docs/phase-6-delivery.md) and [Phase 6 OpenAPI contract](docs/openapi-phase-6.json). Published results remain staff-only.
