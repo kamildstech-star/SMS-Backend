@@ -90,6 +90,44 @@ final class PhaseFiveAttendanceReportsTest extends TestCase
         $summary->assertDontSee('New live name')->assertDontSee('Current different label')->assertDontSee('03000000000');
     }
 
+    public function test_complete_instructional_month_reconciles_student_section_and_school_totals(): void
+    {
+        [, $owner, $scope, $student, $secondScope, $secondStudent] = $this->fixture('complete-month');
+        $this->asActor($owner);
+        $day = CarbonImmutable::parse('2028-11-01', 'UTC');
+        $holiday = '2028-11-10';
+        $schedule = [];
+        for (; $day->month === 11; $day = $day->addDay()) {
+            // Explicit synthetic calendar: weekdays are instructional except November 10.
+            if ($day->isWeekday() && $day->toDateString() !== $holiday) {
+                $schedule[] = $day->toDateString();
+            }
+        }
+        $this->assertCount(21, $schedule);
+        $marks = [...array_fill(0, 12, 'present'), ...array_fill(0, 3, 'late'),
+            ...array_fill(0, 4, 'absent'), ...array_fill(0, 2, 'leave')];
+        foreach ($schedule as $index => $date) {
+            $this->register($owner, $scope, $student, $date, $marks[$index], sessionStatus: 'locked');
+            $this->register($owner, $secondScope, $secondStudent, $date, 'present');
+        }
+        $this->register($owner, $scope, $student, '2028-10-31', 'absent');
+        $this->register($owner, $scope, $student, '2028-12-01', 'absent');
+
+        $filters = '?month=2028-11&per_page=100';
+        $expected = ['present' => 12, 'late' => 3, 'absent' => 4, 'leave' => 2,
+            'total' => 21, 'eligible' => 19, 'attendance_rate' => 78.95];
+        $report = $this->getJson($this->studentPath($student).$filters)->assertOk()
+            ->assertJsonPath('data.from', '2028-11-01')->assertJsonPath('data.to', '2028-11-30')
+            ->assertJsonPath('data.totals', $expected)->assertJsonCount(21, 'data.rows');
+        $this->assertSame(array_reverse($schedule), array_column($report->json('data.rows'), 'date'));
+        $this->getJson(self::REPORT.$filters.'&section_id='.$scope['section_id'])->assertOk()
+            ->assertJsonPath('data.totals', $expected)->assertJsonPath('data.groups.0.section_id', $scope['section_id']);
+        $this->getJson(self::REPORT.$filters)->assertOk()->assertJsonCount(2, 'data.groups')
+            ->assertJsonPath('data.row_meta.total', 42)
+            ->assertJsonPath('data.totals', ['present' => 33, 'late' => 3, 'absent' => 4, 'leave' => 2,
+                'total' => 42, 'eligible' => 40, 'attendance_rate' => 90]);
+    }
+
     public function test_dates_use_school_local_month_validate_boundaries_and_keep_no_record_distinct_from_leave(): void
     {
         [, $owner, $scope, $student] = $this->fixture('dates');

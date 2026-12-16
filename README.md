@@ -1,6 +1,6 @@
 # School Management System API
 
-Laravel 12 + Sanctum backend for a single-school staff workspace with Phase 1 access control, Phase 2 academic configuration, and Phase 3 admissions and student records. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). Fees, attendance, parent/student portals and other Phase 4+ modules are not included.
+Laravel 12 + Sanctum backend for a single-school staff workspace with Phase 1 access control, Phase 2 academic configuration, and Phase 3 admissions and student records. Pair with [SMS-Frontend](https://github.com/kamildstech-star/SMS-Frontend). Phase 4 adds fees and collections; Phase 5 adds staff attendance, leave, corrections and reports. Portals and external notification delivery are not included. See the [Phase 5 setup and policy guide](docs/phase-5-delivery.md).
 
 ## Local development (PHP 8.2 / Windows or Unix)
 
