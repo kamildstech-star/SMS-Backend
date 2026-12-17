@@ -3,6 +3,7 @@
 namespace App\Domain\Academics;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\Assessments\AssessmentHistory;
 use App\Models\School;
 use App\Models\User;
 use App\Support\Audit;
@@ -201,6 +202,8 @@ final class AcademicCatalog
             abort_if($this->currentYear($school->id) === $id, 409, 'Activate an eligible replacement year before closing the current year.');
             if ($year->status !== 'closed') {
                 abort_unless($year->status === 'open', 409, 'Only an open academic year can be closed.');
+                abort_if(AssessmentHistory::hasInProgressExams($school->id, $id), 409,
+                    'Complete and publish exams with recorded marks or pending review before closing this academic year.');
                 $this->owned('academic_years', $school->id)->where('id', $id)->update(['status' => 'closed', 'updated_at' => now()]);
                 Audit::record($school->id, $current->id, 'academics.year_closed', 'academic_years', $id);
             }

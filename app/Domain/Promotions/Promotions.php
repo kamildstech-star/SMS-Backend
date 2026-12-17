@@ -22,15 +22,22 @@ final class Promotions
     {
         StudentAccess::require($actor, 'promotions.view');
         $school = $actor->school;
-        $sections = $this->sections($school->id)->where('y.status', '!=', 'closed')
+        $today = StudentData::today($school);
+        $sections = $this->sections($school->id)->where('y.status', '!=', 'closed')->where('y.ends_on', '>', $today)
             ->where('sections.is_active', true)->where('yc.is_active', true)->where('c.is_active', true)
             ->orderBy('y.starts_on')->orderBy('c.name')->orderBy('sections.name')->get($this->sectionColumns());
-        $exams = StudentData::scoped('exams', $school->id)->where('status', 'published')->where('published_revision', '>', 0)
-            ->orderByDesc('roster_on')->orderByDesc('id')->get(['id', 'name', 'year_id', 'section_id']);
+        $exams = StudentData::scoped('exams', $school->id)
+            ->join('academic_years as source_year', fn ($join) => $join->on('source_year.school_id', '=', 'exams.school_id')
+                ->on('source_year.id', '=', 'exams.year_id'))
+            ->where('exams.status', 'published')->where('exams.published_revision', '>', 0)
+            ->orderByDesc('exams.roster_on')->orderByDesc('exams.id')
+            ->select(['exams.id', 'exams.name', 'exams.year_id', 'exams.section_id'])
+            ->addSelect(['next_year_id' => $this->nextYears($school->id)->select('academic_years.id')
+                ->whereColumn('academic_years.starts_on', '>=', 'source_year.ends_on')->limit(1)])->get();
 
         return [
-            'today' => StudentData::today($school),
-            'exams' => $exams->map(fn ($exam) => StudentData::fields($exam, ['id', 'name', 'year_id', 'section_id']))->all(),
+            'today' => $today,
+            'exams' => $exams->map(fn ($exam) => StudentData::fields($exam, ['id', 'name', 'year_id', 'section_id', 'next_year_id']))->all(),
             'destinations' => $sections->map(fn ($section) => StudentData::fields($section, ['id', 'name', 'year_id', 'year_class_id', 'year_name', 'class_name', 'starts_on']))->all(),
         ];
     }
@@ -170,6 +177,7 @@ final class Promotions
         $school = $actor->school;
         $exam = $this->exam($school->id, $data['exam_id']);
         $year = StudentData::find('academic_years', $school->id, $exam->year_id);
+        $nextYear = $this->nextYears($school->id)->where('starts_on', '>=', $year->ends_on)->value('id');
         $source = $this->sections($school->id)->where('sections.id', $exam->section_id)->first($this->sectionColumns());
         $ids = array_column($data['decisions'], 'student_id');
         $results = $this->results($school->id, $exam)->whereIn('exam_results.student_id', $ids)
@@ -179,7 +187,7 @@ final class Promotions
         $rows = [];
         foreach ($data['decisions'] as $decision) {
             $record = $results[$decision['student_id']];
-            $rows[] = $this->planRow($school, $year, $source, $record, $decision);
+            $rows[] = $this->planRow($school, $year, $nextYear === null ? null : (int) $nextYear, $source, $exam->roster_on, $record, $decision);
         }
 
         $sections = [];
@@ -220,7 +228,7 @@ final class Promotions
         ];
     }
 
-    private function planRow(School $school, object $year, ?object $source, object $result, array $decision): array
+    private function planRow(School $school, object $year, ?int $nextYear, ?object $source, string $rosterOn, object $result, array $decision): array
     {
         $id = (int) $result->student_id;
         $placement = StudentData::scoped('enrollment_placements', $school->id)->where('id', $result->placement_id)->first();
@@ -239,12 +247,26 @@ final class Promotions
         if ($result->student_status !== 'active' || $enrollment === null || $placement === null || $source === null
             || (int) $enrollment->student_id !== $id || (int) $enrollment->year_id !== (int) $year->id
             || (int) $placement->enrollment_id !== (int) $enrollment->id || (int) $placement->section_id !== (int) $source->id
-            || $enrollment->status !== 'active' || $enrollment->ends_on !== null || $placement->ends_on !== null) {
-            return $conflict('The source enrollment or placement changed since this result. Review the student record.');
+            || $placement->starts_on > $rosterOn || ($placement->ends_on !== null && $placement->ends_on <= $rosterOn)
+            || $enrollment->status !== 'active' || $enrollment->ends_on !== null) {
+            return $conflict('The source enrollment or assessed placement no longer matches this result. Review the student record.');
         }
 
+        // Keep the original assessment placement as part of the preview. A dated
+        // section change in the same class is legitimate year-end history.
+        $currentPlacements = StudentData::scoped('enrollment_placements', $school->id)
+            ->where('enrollment_id', $enrollment->id)->where('year_id', $year->id)->whereNull('ends_on')->limit(2)->get();
+        $current = $currentPlacements->first();
+        if ($currentPlacements->count() !== 1 || $current === null || (int) $current->year_class_id !== (int) $source->year_class_id
+            || ((int) $current->id !== (int) $placement->id && ($placement->ends_on === null || $current->starts_on < $placement->ends_on))
+            || $current->starts_on >= $year->ends_on) {
+            return $conflict('The student has no consistent current placement in the assessed class. Review the student record.');
+        }
+        $row['anchor']['current_placement'] = (array) $current;
+        $row['source_placement_id'] = (int) $current->id;
+
         if ($decision['outcome'] === 'graduate') {
-            if ($year->status === 'closed' || $year->ends_on > StudentData::today($school) || $year->ends_on <= $placement->starts_on) {
+            if ($year->status === 'closed' || $year->ends_on > StudentData::today($school) || $year->ends_on <= $current->starts_on) {
                 return $conflict('Record graduation at the source academic year end, while the year is still open.');
             }
             $future = StudentData::scoped('enrollments', $school->id)->where('student_id', $id)
@@ -255,7 +277,7 @@ final class Promotions
             $official = StudentData::scoped('student_attendance_records', $school->id)
                 ->join('attendance_sessions', fn ($j) => $j->on('attendance_sessions.school_id', '=', 'student_attendance_records.school_id')
                     ->on('attendance_sessions.id', '=', 'student_attendance_records.session_id'))
-                ->where('placement_id', $placement->id)->where('student_attendance_records.attendance_date', '>=', $year->ends_on)
+                ->where('placement_id', $current->id)->where('student_attendance_records.attendance_date', '>=', $year->ends_on)
                 ->whereIn('attendance_sessions.status', ['submitted', 'locked'])->exists();
             if ($official) {
                 return $conflict('Official attendance extends past the proposed graduation date.');
@@ -268,8 +290,8 @@ final class Promotions
 
         $target = $this->sections($school->id)->where('sections.id', $decision['target_section_id'])->first($this->sectionColumns());
         if ($target === null || $target->year_status === 'closed' || ! $target->is_active || ! $target->offering_active || ! $target->class_active
-            || $target->starts_on < $year->ends_on || $target->ends_on <= StudentData::today($school) || $result->date_of_birth >= $target->starts_on) {
-            return $conflict('Choose an active section in a later, non-overlapping academic year that has not ended.');
+            || (int) $target->year_id !== $nextYear || $target->ends_on <= StudentData::today($school) || $result->date_of_birth >= $target->starts_on) {
+            return $conflict('Choose an active section in the next configured academic year that has not ended.');
         }
         $sameClass = (int) $source->class_id === (int) $target->class_id;
         if (($decision['outcome'] === 'repeat') !== $sameClass) {
@@ -304,6 +326,11 @@ final class Promotions
         }
 
         return $row + ['disposition' => 'new', 'message' => 'Create a separate enrollment for the destination year.'];
+    }
+
+    private function nextYears(int $school): Builder
+    {
+        return StudentData::scoped('academic_years', $school)->orderBy('starts_on')->orderBy('id');
     }
 
     private function sections(int $school): Builder

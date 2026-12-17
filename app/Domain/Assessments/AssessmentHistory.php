@@ -19,6 +19,18 @@ final class AssessmentHistory
         abort_if($conflict, 409, 'Published assessment history exists on or after this date. Choose an effective date that preserves the assessed placement.');
     }
 
+    /** Protect recorded work before a year becomes permanently read-only. */
+    public static function hasInProgressExams(int $school, int $year): bool
+    {
+        return DB::table('exams as exam')->where('exam.school_id', $school)->where('exam.year_id', $year)
+            ->where('exam.status', '!=', 'published')
+            ->where(fn (Builder $query) => $query->whereIn('exam.status', ['submitted', 'approved'])
+                ->orWhere('exam.published_revision', '>', 0)
+                ->orWhereExists(fn (Builder $marks) => $marks->selectRaw('1')->from('exam_marks as mark')
+                    ->whereColumn('mark.school_id', 'exam.school_id')->whereColumn('mark.exam_id', 'exam.id')))
+            ->exists();
+    }
+
     /** Bounds are half-open, matching the academic year and term models. */
     public static function outsidePeriod(int $school, string $column, int $id, string $starts, string $ends): bool
     {

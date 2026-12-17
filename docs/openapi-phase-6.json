@@ -1525,7 +1525,7 @@
     "/api/v1/promotions/options": {
       "get": {
         "summary": "List published exams and available destinations",
-        "description": "Needs promotions.view. Same-school staff and explicit capabilities via first-party Sanctum cookies. Writes use the shared school lock.",
+        "description": "Needs promotions.view. Exams include the next configured non-overlapping academic year (null if none). Offer only destinations with that year id for promotion or repetition, without silently skipping a configured closed year.",
         "responses": {
           "200": {
             "description": "Success",
@@ -1537,7 +1537,28 @@
                     "data"
                   ],
                   "properties": {
-                    "data": {}
+                    "data": {
+                      "type": "object",
+                      "required": ["today", "exams", "destinations"],
+                      "properties": {
+                        "today": { "type": "string", "format": "date" },
+                        "exams": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": ["id", "name", "year_id", "section_id", "next_year_id"],
+                            "properties": {
+                              "id": { "type": "integer" },
+                              "name": { "type": "string" },
+                              "year_id": { "type": "integer" },
+                              "section_id": { "type": "integer" },
+                              "next_year_id": { "type": ["integer", "null"] }
+                            }
+                          }
+                        },
+                        "destinations": { "type": "array", "items": { "type": "object" } }
+                      }
+                    }
                   }
                 }
               }
@@ -1871,7 +1892,7 @@
     "/api/v1/promotions/preview": {
       "post": {
         "summary": "Preview staff-decided outcomes",
-        "description": "Needs promotions.view + promotions.manage. Returns rows, can_execute and preview_token without writes.",
+        "description": "Needs promotions.view + promotions.manage. Returns rows, can_execute and preview_token without writes. Promote and Repeat must target the next configured non-overlapping academic year.",
         "responses": {
           "200": {
             "description": "Success",

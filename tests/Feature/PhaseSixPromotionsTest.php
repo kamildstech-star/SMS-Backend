@@ -138,6 +138,57 @@ final class PhaseSixPromotionsTest extends TestCase
         $this->assertDatabaseCount('enrollments', 2);
     }
 
+    public function test_same_class_section_transfers_preserve_historical_results_and_allow_year_end_decisions(): void
+    {
+        $promoted = $this->pupil('A');
+        $graduated = $this->pupil('B');
+        $differentSection = $this->insert('sections', [
+            'year_id' => $this->source['year_id'], 'year_class_id' => $this->source['year_class_id'],
+            'code' => 'MOVED', 'name' => 'Different section in the same grade',
+        ]);
+        $placements = [];
+        foreach ([$promoted, $graduated] as $student) {
+            $result = DB::table('exam_results')->where('student_id', $student)->sole();
+            $this->postJson("/api/v1/students/{$student}/transfers", [
+                'enrollment_id' => $result->enrollment_id, 'from_placement_id' => $result->placement_id,
+                'year_class_id' => $this->source['year_class_id'], 'section_id' => $differentSection,
+                'starts_on' => '2028-03-15', 'reason' => 'Ordinary same-grade section move after the final exam',
+            ])->assertOk();
+            $placements[$student] = DB::table('enrollment_placements')->where('student_id', $student)
+                ->where('section_id', $differentSection)->sole()->id;
+        }
+        $prior = DB::table('exam_results')->orderBy('id')->get()->toJson();
+        $payload = $this->request([$this->promote($promoted), ['student_id' => $graduated, 'outcome' => 'graduate']]);
+        $token = $this->postJson(self::ROOT.'/preview', $payload)->assertOk()->assertJsonPath('data.can_execute', true)
+            ->assertJsonPath('data.rows.0.disposition', 'new')->assertJsonPath('data.rows.1.disposition', 'graduate')->json('data.preview_token');
+        $request = $payload + ['preview_token' => $token, 'idempotency_key' => (string) Str::uuid()];
+        $batch = $this->postJson(self::ROOT, $request)->assertCreated()->json('data.id');
+        $this->postJson(self::ROOT, $request)->assertOk()->assertJsonPath('data.id', $batch);
+        $this->assertDatabaseHas('enrollments', ['student_id' => $promoted, 'year_id' => $this->target['year_id']]);
+        $this->assertDatabaseHas('enrollment_placements', ['id' => $placements[$graduated], 'ends_on' => '2028-04-01']);
+        $this->assertDatabaseHas('enrollment_placements', ['id' => $placements[$promoted], 'ends_on' => null]);
+        $this->assertDatabaseHas('students', ['id' => $graduated, 'status' => 'graduated']);
+        $this->assertSame($prior, DB::table('exam_results')->orderBy('id')->get()->toJson());
+        foreach ([$promoted, $graduated] as $student) {
+            $this->assertDatabaseHas('enrollment_placements', ['student_id' => $student,
+                'section_id' => $this->source['section_id'], 'ends_on' => '2028-03-15']);
+        }
+    }
+
+    public function test_promotion_cannot_skip_the_next_configured_academic_year(): void
+    {
+        $student = $this->pupil('A');
+        $later = $this->section('C', '2029-04-01', '2030-04-01', 5);
+        $this->getJson(self::ROOT.'/options')->assertOk()->assertJsonPath('data.exams.0.id', $this->exam)
+            ->assertJsonPath('data.exams.0.next_year_id', $this->target['year_id']);
+        $notNext = ['student_id' => $student, 'outcome' => 'promote', 'target_section_id' => $later['section_id']];
+        $this->postJson(self::ROOT.'/preview', $this->request([$notNext]))->assertOk()
+            ->assertJsonPath('data.can_execute', false)->assertJsonPath('data.rows.0.disposition', 'conflict');
+        $this->assertDatabaseCount('enrollments', 1);
+        $this->postJson(self::ROOT.'/preview', $this->request([$this->promote($student)]))->assertOk()
+            ->assertJsonPath('data.can_execute', true)->assertJsonPath('data.rows.0.target_year_id', $this->target['year_id']);
+    }
+
     private function promote(int $student): array
     {
         return ['student_id' => $student, 'outcome' => 'promote', 'target_section_id' => $this->target['section_id']];

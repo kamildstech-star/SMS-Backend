@@ -150,6 +150,80 @@ final class PhaseSixExamsTest extends TestCase
             ->assertJsonPath('data.results.1.percentage_basis_points', null)->assertJsonPath('data.performance.0.exempt', 1);
     }
 
+    public function test_year_rollover_cannot_strand_assessments_and_delegated_principal_can_review(): void
+    {
+        $this->sign($this->admin);
+        $type = $this->postJson(self::API.'/types', ['code' => 'CLOSE', 'name' => 'Closing fixture'])->assertCreated()->json('data.id');
+        $exam = $this->postJson(self::API, $this->scope + ['exam_type_id' => $type, 'name' => 'Closing exam',
+            'roster_on' => '2028-11-01', 'pass_basis_points' => 4000])->assertCreated()->json('data');
+        $url = self::API.'/'.$exam['id'];
+        $year = $this->scope['year_id'];
+        $section = $this->scope['section_id'];
+        $this->postJson("/api/v1/academics/years/{$year}/activate", ['expected_current_year_id' => null])->assertOk();
+        $nextYear = $this->insert('academic_years', ['code' => 'EX29', 'name' => '2029–30', 'status' => 'planned',
+            'starts_on' => '2029-08-01', 'ends_on' => '2030-08-01']);
+        $this->insert('academic_terms', ['year_id' => $nextYear, 'code' => 'T1', 'name' => 'Term One',
+            'starts_on' => '2029-08-01', 'ends_on' => '2030-08-01']);
+        $class = DB::table('year_classes')->where('id', $exam['year_class_id'])->value('class_id');
+        $offering = $this->insert('year_classes', ['year_id' => $nextYear, 'class_id' => $class]);
+        $this->insert('sections', ['year_id' => $nextYear, 'year_class_id' => $offering, 'code' => 'A', 'name' => 'New section']);
+        $this->postJson("/api/v1/academics/years/{$nextYear}/activate", ['expected_current_year_id' => $year])->assertOk();
+        $close = "/api/v1/academics/years/{$year}/close";
+        $this->postJson(self::API, $this->scope + ['exam_type_id' => $type, 'name' => 'Unused empty draft',
+            'roster_on' => '2028-11-01', 'pass_basis_points' => 4000])->assertCreated();
+        foreach ([0, 1, 2] as $index) {
+            $data = ['expected_version' => $exam['version'], 'class_subject_id' => $this->subjects[$index],
+                'max_hundredths' => 10000, 'scheduled_on' => '2028-11-0'.($index + 2), 'starts_at' => '08:30', 'ends_at' => '09:30'];
+            if ($index === 1) {
+                $this->postJson($url.'/subjects', array_replace($data, ['scheduled_on' => '2028-11-02']))
+                    ->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+            }
+            $exam = $this->postJson($url.'/subjects', $data)->assertCreated()->json('data');
+        }
+        $subjects = $exam['subjects'];
+        $exam = $this->sendMark($url, $exam, $subjects[0]['id'], 7500)->assertOk()->json('data');
+        $this->postJson($close)->assertConflict();
+        $this->assertDatabaseHas('academic_years', ['id' => $year, 'status' => 'open']);
+        foreach (['absent', 'exempt'] as $index => $status) {
+            $exam = $this->putJson($url.'/marks', ['expected_version' => $exam['version'], 'exam_subject_id' => $subjects[$index + 1]['id'],
+                'records' => [['student_id' => $this->student, 'status' => $status]]])->assertOk()->json('data');
+        }
+        $exam = $this->postJson($url.'/submit', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $this->postJson($close)->assertConflict();
+        foreach (['parent', 'student'] as $role) {
+            $this->sign($this->makeUser('unpublished-'.$role, $role));
+            $this->getJson($url.'/results')->assertForbidden();
+            $this->getJson($url.'/report-cards/'.$this->student)->assertForbidden();
+        }
+        $principal = $this->makeUser('actual-principal', 'principal');
+        $this->school->roles()->where('slug', 'principal')->firstOrFail()->permissions()->syncWithoutDetaching(
+            Permission::query()->whereIn('name', ['exams.view', 'exams.all', 'exams.approve', 'exams.publish'])->pluck('id'));
+        $this->sign($principal);
+        $exam = $this->postJson($url.'/approve', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $this->assertDatabaseHas('exams', ['id' => $exam['id'], 'section_id' => $section, 'approved_by' => $principal->id]);
+        $this->sign($this->admin);
+        $this->postJson($close)->assertConflict();
+        $this->sign($principal);
+        $exam = $this->postJson($url.'/publish', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $this->sign($this->admin);
+        $exam = $this->postJson($url.'/revise', ['expected_version' => $exam['version'], 'reason' => 'Review prior publication'])->assertOk()->json('data');
+        $this->postJson($close)->assertConflict();
+        $exam = $this->postJson($url.'/submit', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $this->sign($principal);
+        $exam = $this->postJson($url.'/approve', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $this->sign($this->admin);
+        $this->postJson($url.'/publish', ['expected_version' => $exam['version']])->assertOk();
+        $this->postJson($close)->assertOk()->assertJsonPath('data.status', 'closed');
+        $this->getJson($url.'/results?revision=1')->assertOk()->assertJsonPath('data.revision', 1)
+            ->assertJsonPath('data.results.0.earned_hundredths', 7500)->assertJsonPath('data.results.0.max_hundredths', 20000)
+            ->assertJsonPath('data.results.0.percentage_basis_points', 3750)->assertJsonPath('data.results.0.outcome', 'fail')
+            ->assertJsonPath('data.performance.1.absent', 1)->assertJsonPath('data.performance.1.average_basis_points', 0)
+            ->assertJsonPath('data.performance.2.exempt', 1)->assertJsonPath('data.performance.2.average_basis_points', null);
+        $pdf = $this->get($url.'/report-cards/'.$this->student.'?revision=1')->assertOk()
+            ->assertHeader('Content-Disposition', 'attachment; filename="report-card-'.$exam['id'].'-'.$this->student.'-r1.pdf"');
+        $this->assertStringStartsWith('%PDF-', $pdf->getContent());
+    }
+
     private function sendMark(string $url, array $exam, int $subject, int $value)
     {
         return $this->putJson($url.'/marks', ['expected_version' => $exam['version'], 'exam_subject_id' => $subject,
