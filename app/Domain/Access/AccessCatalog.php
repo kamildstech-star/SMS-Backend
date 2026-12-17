@@ -7,6 +7,7 @@ use App\Domain\Assessments\AssessmentPermissions;
 use App\Domain\Attendance\AttendanceAccess;
 use App\Domain\Fees\FeeAccess;
 use App\Domain\Students\StudentAccess;
+use App\Domain\Teaching\TeachingAccess;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
@@ -33,6 +34,7 @@ final class AccessCatalog
         ...FeeAccess::CAPABILITIES,
         ...AttendanceAccess::CAPABILITIES,
         ...AssessmentPermissions::CAPABILITIES,
+        ...TeachingAccess::PERMISSIONS,
     ];
 
     public static function initialize(): School
