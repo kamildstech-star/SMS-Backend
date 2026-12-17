@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Domain\Fees\FeePdf;
 use App\Domain\Payroll\PayrollCatalog;
+use App\Domain\Payroll\PayrollLedger;
+use App\Domain\Payroll\PayrollLedgerRead;
 use App\Domain\Payroll\PayrollRuns;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,9 +68,12 @@ final class PayrollController
 
     public function payslip(Request $request, int $id, FeePdf $pdf): Response
     {
-        $record = $this->runs->payslip($request->user(), $id);
+        $actor = $request->user();
+        $record = $this->runs->payslip($actor, $id);
+        $reconciliation = $record['uses_extended_settlement'] && $actor->allows(PayrollLedger::VIEW)
+            ? PayrollLedgerRead::summary((int) $actor->school_id, $id) : null;
         $money = static fn (int $amount): string => 'PKR '.number_format(intdiv($amount, 100)).'.'.str_pad((string) ($amount % 100), 2, '0', STR_PAD_LEFT);
-        $content = $pdf->render(view('payroll.payslip', ['record' => $record, 'money' => $money])->render());
+        $content = $pdf->render(view('payroll.payslip', ['record' => $record, 'money' => $money, 'reconciliation' => $reconciliation])->render());
         $filename = 'payslip-'.$record['month'].'-'.$record['id'].'.pdf';
 
         return response($content, headers: ['Content-Type' => 'application/pdf',

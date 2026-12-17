@@ -180,7 +180,7 @@ final class PayrollCatalog
             ->orderBy('component_id')->get()->map(self::item(...))->all();
     }
 
-    public static function totals(int $base, array $items): array
+    public static function totals(int $base, array $items, bool $allowNoCashDue = false): array
     {
         $allowances = $deductions = 0;
         foreach ($items as $item) {
@@ -192,7 +192,8 @@ final class PayrollCatalog
         }
         $gross = $base + $allowances;
         StudentData::require($gross <= PayrollAccess::MAX_PAISA, 'items', 'Gross salary exceeds the payroll limit.');
-        StudentData::require($deductions < $gross, 'items', 'Deductions must be lower than gross salary; zero-pay handling is not supported.');
+        StudentData::require($allowNoCashDue ? $deductions <= $gross : $deductions < $gross, 'items',
+            $allowNoCashDue ? 'Deductions cannot exceed gross salary.' : 'Configured deductions must be lower than gross salary.');
 
         return ['base_paisa' => $base, 'allowances_paisa' => $allowances, 'deductions_paisa' => $deductions, 'net_paisa' => $gross - $deductions];
     }

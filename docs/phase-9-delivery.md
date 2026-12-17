@@ -35,3 +35,5 @@ Use the existing Sanctum first-party cookie setup. Run `composer install` and `p
 ## API and audit boundaries
 
 See the [Phase 9 API contract](phase-9-api.md). Before using real employee data, obtain the school's leave entitlement, proration, advance, payroll correction, deduction and retention policies and verify each as a separate acceptance item. Existing features do not infer those policies.
+
+The [Phase 9 workflow continuation](phase-9-workflow-completion.md) adds leave balances and a separate payroll adjustment, recovery and settlement ledger. This page describes the initial Phase 9 build. Use the continuation's reconciliation report for current figures when adjustments or supplemental settlement evidence exist.

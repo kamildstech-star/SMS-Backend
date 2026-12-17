@@ -99,6 +99,6 @@ final class PhaseNinePayrollConcurrencyTest extends TestCase
             'password' => 'Synthetic concurrency passphrase only!', 'is_active' => true]);
         $actor->roles()->attach($role);
 
-        return $actor;
+        return $actor->refresh();
     }
 }

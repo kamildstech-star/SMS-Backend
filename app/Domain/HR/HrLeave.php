@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 final class HrLeave
 {
-    public function __construct(private readonly HrAccess $access) {}
+    public function __construct(private readonly HrAccess $access, private readonly HrLeavePolicy $policy) {}
 
     public function list(User $actor, array $input): array
     {
@@ -42,7 +42,11 @@ final class HrLeave
             $this->requireEligible($school->id, $d['staff_id'], $d['leave_type_id'], $d['starts_on']);
             abort_if($this->overlap($school->id, $d['staff_id'], $d['starts_on'], $d['ends_on'])
                 ->whereIn('status', ['pending', 'approved'])->exists(), 409, 'The employee already has overlapping pending or approved leave.');
+            $snapshot = $this->policy->snapshotFor($school->id, $d);
             $id = StudentData::insert('hr_leave_requests', $school->id, $d + ['requested_by' => $current->id]);
+            if ($snapshot !== null) {
+                StudentData::insert('hr_leave_policy_snapshots', $school->id, $snapshot + ['request_id' => $id]);
+            }
             Audit::record($school->id, $current->id, 'hr.leave.requested', 'hr_leave_requests', $id);
 
             return self::fields(self::query($school->id)->where('r.id', $id)->firstOrFail());
@@ -66,6 +70,7 @@ final class HrLeave
             abort_unless($record->status === 'pending' && (int) $record->version === $d['expected_version'],
                 409, 'Reload the request; only its current pending version can be reviewed.');
             if ($d['status'] === 'approved') {
+                $this->policy->assertApprovable($school->id, $record);
                 $this->requireEligible($school->id, $record->staff_id, $record->leave_type_id, $record->starts_on);
                 abort_if($this->overlap($school->id, $record->staff_id, $record->starts_on, $record->ends_on)
                     ->where('status', 'approved')->where('id', '!=', $id)->exists(), 409, 'The employee has overlapping approved leave.');
@@ -104,14 +109,17 @@ final class HrLeave
         return DB::table('hr_leave_requests as r')
             ->join('staff as s', fn ($j) => $j->on('s.school_id', '=', 'r.school_id')->on('s.id', '=', 'r.staff_id'))
             ->join('hr_leave_types as l', fn ($j) => $j->on('l.school_id', '=', 'r.school_id')->on('l.id', '=', 'r.leave_type_id'))
+            ->leftJoin('hr_leave_policy_snapshots as p', fn ($j) => $j->on('p.school_id', '=', 'r.school_id')
+                ->on('p.staff_id', '=', 'r.staff_id')->on('p.leave_type_id', '=', 'r.leave_type_id')->on('p.request_id', '=', 'r.id'))
             ->where('r.school_id', $school)
             ->select(['r.id', 'r.staff_id', 's.name as staff_name', 'r.leave_type_id', 'l.name as leave_type_name',
-                'r.starts_on', 'r.ends_on', 'r.reason', 'r.status', 'r.review_reason', 'r.version']);
+                'r.starts_on', 'r.ends_on', 'r.reason', 'r.status', 'r.review_reason', 'r.version', 'p.policy_id', 'p.charge_days']);
     }
 
     private static function fields(object $row): array
     {
         return StudentData::fields($row, ['id', 'staff_id', 'staff_name', 'leave_type_id', 'leave_type_name',
-            'starts_on', 'ends_on', 'reason', 'status', 'review_reason', 'version']);
+            'starts_on', 'ends_on', 'reason', 'status', 'review_reason', 'version', 'policy_id'])
+            + ['charge_days' => $row->charge_days === null ? null : (int) $row->charge_days];
     }
 }

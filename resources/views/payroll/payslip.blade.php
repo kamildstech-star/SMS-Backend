@@ -40,7 +40,21 @@ thead th { background: #edf2f6; }
         <tr class="total"><th scope="row" colspan="2">Net salary</th><td class="amount">{{ $money($record['net_paisa']) }}</td></tr>
     </tfoot>
 </table>
-<p><strong>Payment:</strong> {{ $record['paid_on'] ? 'Recorded on '.$record['paid_on'] : 'Not recorded yet' }}</p>
-<p class="muted">This payslip shows the finalized calculation. Only a separately recorded payment changes the payment status.</p>
+<p><strong>Payment:</strong> {{ $record['paid_on'] ? 'Original payment recorded on '.$record['paid_on'] : ($record['net_paisa'] === 0 ? 'No cash due on original calculation' : 'No original payment recorded') }}</p>
+@if ($reconciliation)
+<h2>Subsequent settlement summary</h2>
+<table>
+    <tbody>
+        <tr><th scope="row">Approved increases</th><td class="amount">{{ $money($reconciliation['correction_increase_paisa']) }}</td></tr>
+        <tr><th scope="row">Approved decreases</th><td class="amount">{{ $money($reconciliation['correction_decrease_paisa']) }}</td></tr>
+        <tr><th scope="row">Adjusted obligation</th><td class="amount">{{ $money($reconciliation['adjusted_expense_paisa']) }}</td></tr>
+        <tr><th scope="row">Advance recovered</th><td class="amount">{{ $money($reconciliation['advance_recovered_paisa']) }}</td></tr>
+        <tr><th scope="row">Salary cash recorded</th><td class="amount">{{ $money($reconciliation['cash_paid_paisa']) }}</td></tr>
+        <tr><th scope="row">Cash outstanding</th><td class="amount">{{ $money($reconciliation['outstanding_paisa']) }}</td></tr>
+        <tr><th scope="row">Credit / overpayment</th><td class="amount">{{ $money($reconciliation['credit_paisa']) }}</td></tr>
+    </tbody>
+</table>
+@endif
+<p class="muted">This document preserves the original finalized calculation. Use the payroll settlement ledger for later approved changes, recoveries and any additional payment records.</p>
 </body>
 </html>

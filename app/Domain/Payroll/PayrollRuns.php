@@ -3,6 +3,7 @@
 namespace App\Domain\Payroll;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\HR\HrLeavePolicy;
 use App\Domain\Students\StudentData;
 use App\Models\School;
 use App\Models\User;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 
 final class PayrollRuns
 {
-    public function __construct(private readonly AccessAdministration $writes) {}
+    public function __construct(private readonly AccessAdministration $writes, private readonly HrLeavePolicy $leave) {}
 
     public function index(User $actor, array $input): array
     {
@@ -34,7 +35,12 @@ final class PayrollRuns
             ->when(isset($filter['status']), fn (Builder $q) => $q->where('r.status', $filter['status']))
             ->orderBy('a.staff_name')->orderBy('r.id')->select(self::fields());
 
-        return StudentData::page($query, $filter, static fn (array $rows) => array_map(self::project(...), $rows));
+        return StudentData::page($query, $filter, static function (array $rows) use ($actor): array {
+            $ids = array_map(fn ($r) => (int) $r->id, array_filter($rows, fn ($r) => $r->status === 'finalized'));
+            $extended = PayrollLedger::extendedRunIds((int) $actor->school_id, array_values($ids));
+
+            return array_map(fn ($r) => self::project($r, isset($extended[(int) $r->id])), $rows);
+        });
     }
 
     public function show(User $actor, int $id): array
@@ -74,7 +80,8 @@ final class PayrollRuns
             $run = StudentData::insert('payroll_runs', $school->id, [
                 'staff_id' => $staff->id, 'month' => $filter['month'], 'created_by' => $current->id,
             ]);
-            $this->snapshot($school, $current, $staff, $structure, $run, 1, 1);
+            $items = $this->items($school->id, $staff->id, $filter['month'], $structure);
+            $this->snapshot($school, $current, $staff, $structure, $run, 1, 1, $items);
             Audit::record($school->id, $current->id, 'payroll.draft_created', 'payroll_run', $run, ['revision' => 1]);
 
             return ['data' => $this->current($school->id, $run), 'created' => true];
@@ -139,15 +146,17 @@ final class PayrollRuns
                 abort_unless($run->status === 'draft', 409, 'Only a payroll draft can be refreshed or submitted.');
                 $this->requireEligible($school->id, $staff, $run->month);
                 $structure = PayrollCatalog::effective($school->id, $staff->id, $run->month);
+                $items = $this->items($school->id, $staff->id, $run->month, $structure);
+                $same = $this->matches($structure, $amount, $items);
                 if ($action === 'refresh') {
-                    if ((int) $structure->id === (int) $amount->structure_id) {
+                    if ($same) {
                         return $this->current($school->id, $id);
                     }
                     $fields['amount_revision'] = (int) $run->amount_revision + 1;
-                    $this->snapshot($school, $current, $staff, $structure, $id, $fields['amount_revision'], $fields['version']);
+                    $this->snapshot($school, $current, $staff, $structure, $id, $fields['amount_revision'], $fields['version'], $items);
                 } else {
-                    abort_unless((int) $structure->id === (int) $amount->structure_id, 409,
-                        'The effective salary has changed. Refresh this draft and review it before submitting.');
+                    abort_unless($same, 409,
+                        'The effective salary or approved unpaid leave has changed. Refresh this draft and review it before submitting.');
                     $fields += ['status' => 'submitted', 'submitted_by' => $current->id];
                 }
             } else {
@@ -159,8 +168,9 @@ final class PayrollRuns
                 } else {
                     $this->requireEligible($school->id, $staff, $run->month);
                     $structure = PayrollCatalog::effective($school->id, $staff->id, $run->month);
-                    abort_unless((int) $structure->id === (int) $amount->structure_id, 409,
-                        'The effective salary changed after submission. Return the draft so a preparer can refresh it.');
+                    $items = $this->items($school->id, $staff->id, $run->month, $structure);
+                    abort_unless($this->matches($structure, $amount, $items), 409,
+                        'The effective salary or approved unpaid leave changed after submission. Return the draft so a preparer can refresh it.');
                     $fields += ['status' => 'finalized', 'finalized_by' => $current->id,
                         'finalized_on' => StudentData::today($school), 'finalized_at' => now()];
                 }
@@ -189,11 +199,12 @@ final class PayrollRuns
         }
         $row = $this->rollup($actor->school_id)->where('r.month', $filter['month'])->where('r.status', 'finalized')
             ->when(isset($filter['staff_id']), fn (Builder $q) => $q->where('r.staff_id', $filter['staff_id']))
-            ->selectRaw('COUNT(*) as finalized_count, COUNT(p.id) as paid_count, SUM(a.base_paisa) as base_paisa, SUM(a.allowances_paisa) as allowances_paisa, SUM(a.deductions_paisa) as deductions_paisa, SUM(a.net_paisa) as net_paisa, SUM(CASE WHEN p.id IS NOT NULL THEN a.net_paisa ELSE 0 END) as paid_paisa')
+            ->selectRaw('COUNT(*) as finalized_count, COUNT(p.id) as paid_count, SUM(CASE WHEN a.net_paisa = 0 THEN 1 ELSE 0 END) as no_cash_count, SUM(a.base_paisa) as base_paisa, SUM(a.allowances_paisa) as allowances_paisa, SUM(a.deductions_paisa) as deductions_paisa, SUM(a.net_paisa) as net_paisa, SUM(CASE WHEN p.id IS NOT NULL THEN a.net_paisa ELSE 0 END) as paid_paisa')
             ->first();
 
         return ['month' => $filter['month'], 'currency' => 'PKR', 'finalized_count' => (int) $row->finalized_count,
-            'paid_count' => (int) $row->paid_count, 'unpaid_count' => (int) $row->finalized_count - (int) $row->paid_count,
+            'paid_count' => (int) $row->paid_count, 'no_cash_count' => (int) $row->no_cash_count,
+            'unpaid_count' => (int) $row->finalized_count - (int) $row->paid_count - (int) $row->no_cash_count,
             'base_paisa' => (int) $row->base_paisa, 'allowances_paisa' => (int) $row->allowances_paisa,
             'deductions_paisa' => (int) $row->deductions_paisa, 'net_paisa' => (int) $row->net_paisa, 'paid_paisa' => (int) $row->paid_paisa,
             'outstanding_paisa' => (int) $row->net_paisa - (int) $row->paid_paisa];
@@ -209,10 +220,13 @@ final class PayrollRuns
 
             return $this->current($school->id, $run->id);
         }
+        abort_if((int) $this->revision($school->id, $run)->net_paisa === 0, 409, 'There is no original cash payment due for this payroll.');
+        abort_if(PayrollLedger::usesExtendedSettlement($school->id, $run->id), 409,
+            'Use the settlement ledger for payroll with adjustments or settlement entries.');
         abort_unless((int) $run->version === $data['expected_version'], 409, 'Payroll changed. Reload the record before recording payment.');
         StudentData::require($data['paid_on'] >= $run->finalized_on && $data['paid_on'] <= StudentData::today($school),
             'paid_on', 'Enter the actual local payment date on or after finalization and no later than today.');
-        StudentData::require(! StudentData::scoped('payroll_payment_records', $school->id)->where('reference', $data['reference'])->exists(),
+        StudentData::require(! PayrollLedger::externalReferenceUsed($school->id, $data['reference']),
             'reference', 'This payment reference was already recorded for this school.');
         StudentData::insert('payroll_payment_records', $school->id, [
             'run_id' => $run->id, 'recorded_by' => $current->id, 'paid_on' => $data['paid_on'], 'reference' => $data['reference'],
@@ -223,10 +237,34 @@ final class PayrollRuns
         return $this->current($school->id, $run->id);
     }
 
-    private function snapshot(School $school, User $current, object $staff, object $structure, int $run, int $revision, int $runVersion): void
+    private function items(int $school, int $staff, string $month, object $structure): array
     {
-        $items = PayrollCatalog::structureItems($school->id, $structure->id);
-        $totals = PayrollCatalog::totals((int) $structure->base_paisa, $items);
+        return [...PayrollCatalog::structureItems($school, $structure->id),
+            ...$this->leave->payrollDeductions($school, $staff, $month, (int) $structure->base_paisa)];
+    }
+
+    private function matches(object $structure, object $revision, array $items): bool
+    {
+        return (int) $structure->id === (int) $revision->structure_id
+            && self::canonical(json_decode($revision->items, true, flags: JSON_THROW_ON_ERROR)) === self::canonical($items);
+    }
+
+    /** MySQL JSON can reorder object keys. Ignore that order, but not the list order or scalar types. */
+    private static function canonical(mixed $value): mixed
+    {
+        if (! is_array($value)) {
+            return $value;
+        }
+        if (! array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+
+        return array_map(self::canonical(...), $value);
+    }
+
+    private function snapshot(School $school, User $current, object $staff, object $structure, int $run, int $revision, int $runVersion, array $items): void
+    {
+        $totals = PayrollCatalog::totals((int) $structure->base_paisa, $items, allowNoCashDue: true);
         StudentData::insert('payroll_amount_revisions', $school->id, $totals + [
             'run_id' => $run, 'staff_id' => $staff->id, 'structure_id' => $structure->id, 'created_by' => $current->id,
             'revision' => $revision, 'run_version' => $runVersion, 'school_name' => $school->name, 'staff_name' => $staff->name, 'employee_no' => $staff->employee_no,
@@ -258,7 +296,7 @@ final class PayrollRuns
         $row = $this->rollup($school)->where('r.id', $id)->first(self::fields());
         abort_if($row === null, 404, 'Payroll record was not found in this school.');
 
-        return self::project($row);
+        return self::project($row, $row->status === 'finalized' && PayrollLedger::usesExtendedSettlement($school, $id));
     }
 
     private static function fields(): array
@@ -268,7 +306,7 @@ final class PayrollRuns
             'a.deductions_paisa', 'a.net_paisa', 'a.items', 'p.paid_on', 'p.reference as payment_reference'];
     }
 
-    private static function project(object $row): array
+    private static function project(object $row, bool $extended): array
     {
         $data = (array) $row;
         foreach (['id', 'staff_id', 'version', 'amount_revision', 'structure_id', 'base_paisa', 'allowances_paisa', 'deductions_paisa', 'net_paisa'] as $key) {
@@ -276,6 +314,7 @@ final class PayrollRuns
         }
         $data['items'] = json_decode($data['items'], true, flags: JSON_THROW_ON_ERROR);
 
-        return $data + ['currency' => 'PKR', 'payment_status' => $row->paid_on === null ? 'unpaid' : 'paid'];
+        return $data + ['currency' => 'PKR', 'payment_status' => $row->paid_on === null ? 'unpaid' : 'paid',
+            'uses_extended_settlement' => $extended];
     }
 }

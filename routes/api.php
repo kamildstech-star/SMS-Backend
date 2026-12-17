@@ -54,6 +54,8 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
     Route::middleware(PrivateFinanceResponse::class)->group(function (): void {
         require __DIR__.'/phase-nine-hr.php';
         require __DIR__.'/phase-nine-payroll.php';
+        require __DIR__.'/phase-nine-leave-policy.php';
+        require __DIR__.'/phase-nine-payroll-ledger.php';
     });
 
     Route::prefix('academics')->group(function () {
