@@ -53,3 +53,11 @@ This slice does not turn on real communications, content delivery, or a school
 data rollout. Keep the existing school APP_KEY when migrating. The additive
 identity migration deliberately refuses destructive rollback once verification
 history exists.
+
+
+### Verification follow-up
+- An actual email change revokes the old identity with an audit event; the school must verify a new link.
+- `GET /api/v1/portal/children/{student}/attendance?month=YYYY-MM` gives only official daily dates and statuses.
+- `GET /api/v1/portal/children/{student}/invoices/{id}/pdf` and
+  `GET /api/v1/portal/children/{student}/receipts/{id}/pdf` enforce both the child relationship and same-child document ownership.
+- The dashboard includes the latest 24 invoices and receipts. The authoritative balance covers all billing months.

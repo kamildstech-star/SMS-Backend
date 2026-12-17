@@ -11,8 +11,11 @@ use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 final class PhaseEightNotificationTest extends TestCase
@@ -89,6 +92,49 @@ final class PhaseEightNotificationTest extends TestCase
         $this->assertSame(['portal.view'], $parent->permissions()->pluck('name')->all());
         $this->assertDatabaseCount('portal_notification_attempts', 1);
         $this->assertSame('blocked', DB::table('portal_notification_events')->value('status'));
+    }
+
+    public function test_in_app_worker_logs_retry_and_terminal_failure_without_touching_source_records(): void
+    {
+        Mail::fake();
+        Http::fake();
+        $this->sign($this->actor('notifications-office', Role::ADMINISTRATOR));
+        $id = $this->postJson('/api/v1/portal-office/announcements', [
+            'title' => 'Fictional worker recovery', 'body' => 'An internal test announcement.', 'audience' => 'staff',
+        ])->assertCreated()->json('data.id');
+        $counts = [];
+        foreach (['fee_invoices', 'fee_payments', 'student_attendance_records', 'exam_results'] as $table) {
+            $counts[$table] = DB::table($table)->count();
+        }
+        $reject = false;
+        DB::listen(function (QueryExecuted $query) use (&$reject): void {
+            if ($reject && preg_match('/^insert into [`"]?portal_notification_attempts/i', $query->sql)) {
+                $reject = false;
+                throw new \RuntimeException('Synthetic worker storage failure');
+            }
+        });
+
+        for ($sequence = 1; $sequence <= 3; $sequence++) {
+            $reject = true;
+            $this->artisan('portal:publish-in-app')->assertSuccessful();
+            $this->assertFalse($reject);
+            $this->getJson('/api/v1/portal-office/notification-events')->assertOk()
+                ->assertJsonPath('data.0.status', $sequence < 3 ? 'pending' : 'failed')
+                ->assertJsonPath('data.0.attempts', $sequence)
+                ->assertJsonPath('data.0.history.'.($sequence - 1).'.failure_code', 'processing_failed');
+            $this->artisan('portal:publish-in-app')->assertSuccessful();
+            $this->assertDatabaseCount('portal_notification_attempts', $sequence);
+            $this->travel(5)->minutes();
+        }
+
+        $this->assertDatabaseHas('portal_announcements', ['id' => $id, 'title' => 'Fictional worker recovery']);
+        $this->getJson('/api/v1/portal/notifications')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/portal/announcements')->assertOk()->assertJsonCount(1, 'data');
+        foreach ($counts as $table => $count) {
+            $this->assertDatabaseCount($table, $count);
+        }
+        Mail::assertNothingOutgoing();
+        Http::assertNothingSent();
     }
 
     private function actor(string $name, string $slug): User

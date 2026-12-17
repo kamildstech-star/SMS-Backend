@@ -41,26 +41,57 @@ final class PortalDashboard
     private function attendance(int $school, int $student, string $today): array
     {
         $from = substr($today, 0, 7).'-01';
-        $counts = DB::table('student_attendance_records as ar')
-            ->join('attendance_sessions as ay', fn ($j) => $j->on('ay.school_id', '=', 'ar.school_id')->on('ay.id', '=', 'ar.session_id'))
-            ->where('ar.school_id', $school)->where('ar.student_id', $student)->where('ar.context_code', 'daily')
-            ->whereBetween('ar.attendance_date', [$from, $today])->whereIn('ay.status', ['submitted', 'locked'])
-            ->whereNotNull('ar.status')->groupBy('ar.status')->selectRaw('ar.status, count(*) as tally')->pluck('tally', 'status');
 
-        return ['from' => $from, 'to' => $today, 'recorded' => (int) $counts->sum(),
+        return $this->attendanceRange($school, $student, $from, $today);
+    }
+
+    public function attendanceHistory(User $actor, int $student, string $month): array
+    {
+        PortalAccess::student($actor, $student);
+        $today = StudentData::today($actor->school);
+        StudentData::require($month <= substr($today, 0, 7), 'month', 'Choose the current month or an earlier month.');
+        $from = CarbonImmutable::parse($month.'-01', 'UTC');
+
+        return $this->attendanceRange((int) $actor->school_id, $student, $from->toDateString(),
+            min($today, $from->endOfMonth()->toDateString()));
+    }
+
+    private function attendanceRange(int $school, int $student, string $from, string $to): array
+    {
+        $rows = DB::table('student_attendance_records as ar')
+            ->join('attendance_sessions as ay', function ($j): void {
+                $j->on('ay.id', '=', 'ar.session_id');
+                foreach (['school_id', 'year_id', 'year_class_id', 'section_id', 'attendance_date', 'context_code'] as $field) {
+                    $j->on('ay.'.$field, '=', 'ar.'.$field);
+                }
+            })
+            ->where('ar.school_id', $school)->where('ar.student_id', $student)->where('ar.context_code', 'daily')
+            ->whereBetween('ar.attendance_date', [$from, $to])->whereIn('ay.status', ['submitted', 'locked'])
+            ->whereIn('ar.status', ['present', 'absent', 'late', 'leave'])
+            ->orderByDesc('ar.attendance_date')->get(['ar.attendance_date as date', 'ar.status']);
+        $counts = $rows->countBy('status');
+
+        return ['from' => $from, 'to' => $to, 'recorded' => $rows->count(),
             'present' => (int) ($counts['present'] ?? 0), 'absent' => (int) ($counts['absent'] ?? 0),
-            'late' => (int) ($counts['late'] ?? 0), 'leave' => (int) ($counts['leave'] ?? 0)];
+            'late' => (int) ($counts['late'] ?? 0), 'leave' => (int) ($counts['leave'] ?? 0), 'days' => $rows->all()];
     }
 
     private function fees(int $school, int $student): array
     {
         $owned = StudentData::scoped('fee_invoices', $school)->where('student_id', $student);
         $invoices = (clone $owned)->orderByDesc('month')->orderByDesc('id')->limit(24)
-            ->get(['id', 'invoice_no', 'month', 'due_on', 'balance_paisa']);
+            ->get(['id', 'invoice_no', 'month', 'due_on', 'issued_paisa', 'balance_paisa']);
+        $receipts = DB::table('fee_receipts as r')
+            ->join('fee_payments as p', fn ($j) => $j->on('p.school_id', '=', 'r.school_id')->on('p.id', '=', 'r.payment_id'))
+            ->where('p.school_id', $school)->where('p.student_id', $student)
+            ->orderByDesc('p.business_date')->orderByDesc('p.id')->limit(24)
+            ->get(['p.id', 'r.receipt_no', 'p.business_date', 'p.amount_paisa']);
 
         return ['currency' => 'PKR', 'outstanding_paisa' => (int) $owned->sum('balance_paisa'), 'invoices' => $invoices
             ->map(fn ($r) => ['id' => (int) $r->id, 'invoice_no' => $r->invoice_no, 'month' => $r->month,
-                'due_on' => $r->due_on, 'balance_paisa' => (int) $r->balance_paisa])->all()];
+                'due_on' => $r->due_on, 'issued_paisa' => (int) $r->issued_paisa, 'balance_paisa' => (int) $r->balance_paisa])->all(),
+            'receipts' => $receipts->map(fn ($r) => ['id' => (int) $r->id, 'receipt_no' => $r->receipt_no,
+                'business_date' => $r->business_date, 'amount_paisa' => (int) $r->amount_paisa])->all()];
     }
 
     private function results(int $school, int $student): array

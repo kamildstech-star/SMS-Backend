@@ -164,10 +164,10 @@ final class FeeReports
         });
     }
 
-    public function challan(School $school, int $id, bool $withEarlier = true): array
+    public function challan(School $school, int $id, bool $withEarlier = true, ?int $studentId = null): array
     {
-        return DB::transaction(function () use ($school, $id, $withEarlier) {
-            $invoice = $this->invoices($school->id, [])->where('i.id', $id)->first();
+        return DB::transaction(function () use ($school, $id, $withEarlier, $studentId) {
+            $invoice = $this->invoices($school->id, ['student_id' => $studentId])->where('i.id', $id)->first();
             abort_if($invoice === null, 404, 'Invoice not found.');
             $items = DB::table('fee_invoice_items')->where('school_id', $school->id)->where('invoice_id', $id)
                 ->orderBy('id')->get(['label', 'amount_paisa'])->all();
@@ -185,13 +185,14 @@ final class FeeReports
         });
     }
 
-    public function receipt(School $school, int $id): array
+    public function receipt(School $school, int $id, ?int $studentId = null): array
     {
-        return DB::transaction(function () use ($school, $id) {
+        return DB::transaction(function () use ($school, $id, $studentId) {
             $receipt = DB::table('fee_receipts as c')
                 ->join('fee_payments as p', fn (JoinClause $join) => $join->on('p.school_id', '=', 'c.school_id')
                     ->on('p.id', '=', 'c.payment_id'))
                 ->where('c.school_id', $school->id)->where('p.id', $id)
+                ->when($studentId !== null, fn ($query) => $query->where('p.student_id', $studentId))
                 ->first(['c.receipt_no', 'c.school_name', 'c.student_name', 'c.admission_no',
                     'p.business_date', 'p.amount_paisa', 'p.method']);
             abort_if($receipt === null, 404, 'Receipt not found.');

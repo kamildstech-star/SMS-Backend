@@ -123,6 +123,21 @@ final class PortalIdentities
         });
     }
 
+    /** Called inside the school-locked user update. Reverting an address cannot re-enable the old link. */
+    public static function revokeForAddressChange(School $school, User $actor, User $target): void
+    {
+        $row = StudentData::scoped('portal_identities', $school->id)->where('user_id', $target->id)
+            ->whereNull('revoked_at')->first(['id', 'kind']);
+        if ($row !== null) {
+            StudentData::update('portal_identities', $school->id, $row->id, [
+                'revoked_at' => now(), 'revoked_by' => $actor->id, 'revoked_reason' => 'Account email changed.',
+            ]);
+            Audit::record($school->id, $actor->id, 'portal.identity.revoked', 'portal_identities', $row->id, [
+                'kind' => $row->kind, 'reason_code' => 'account_email_changed',
+            ]);
+        }
+    }
+
     private function authorize(User $actor): void
     {
         abort_unless($actor->allows(PortalAccess::MANAGE) && ! PortalAccess::hasFamilyRole($actor),

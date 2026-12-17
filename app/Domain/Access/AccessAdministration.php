@@ -2,6 +2,8 @@
 
 namespace App\Domain\Access;
 
+use App\Domain\Portal\PortalAccess;
+use App\Domain\Portal\PortalIdentities;
 use App\Domain\Portal\PortalPermissions;
 use App\Models\Permission;
 use App\Models\Role;
@@ -64,6 +66,7 @@ final class AccessAdministration
             }
             $this->mayAssignRoles($current, $afterRoles);
             $rolesChanged = $beforeRoles->modelKeys() !== $afterRoles->modelKeys();
+            $verifiedAddress = PortalAccess::emailFingerprint($target);
             $target->fill(Arr::only($input, ['name', 'email', 'password', 'is_active']));
             if ($target->id === $current->id && ($rolesChanged || $target->isDirty(['is_active', 'email', 'password']))) {
                 abort(409, 'Your own roles, account status and sign-in details cannot be changed here.');
@@ -84,6 +87,9 @@ final class AccessAdministration
             if ($rolesChanged || $target->isDirty(['is_active', 'email', 'password'])) {
                 Sessions::invalidate($target);
                 Sessions::clearResetTokens($target->getOriginal('email'), $target->email);
+            }
+            if ($target->isDirty('email') && ! hash_equals($verifiedAddress, PortalAccess::emailFingerprint($target))) {
+                PortalIdentities::revokeForAddressChange($school, $current, $target);
             }
             $target->save();
             if ($rolesChanged) {

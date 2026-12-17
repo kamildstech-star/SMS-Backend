@@ -12,11 +12,13 @@ approve a previous release gate, merge main, deploy, or start Phase 9.
    outside this app and records a link. For a guardian, verify each relevant
    guardian–pupil relationship separately in the student registry. Revoke
    either identity or relationship when access is no longer appropriate.
-   No self-link, public sign-up, contact/address matching, or lookup by an
+   Changing an account email revokes its portal identity and requires a new
+   school verification. No self-link, public sign-up, contact/address matching, or lookup by an
    unverified family member. Do not use identity documents in reason fields.
 2. **Family:** The signed-in parent sees only the currently linked children;
    the student sees only their own record. The portal provides recorded
-   attendance, read-only PKR balances, timetable and published report cards,
+   monthly official attendance history, read-only PKR balances, private invoice
+   and receipt PDFs, timetable and published report cards,
    plus homework, requests, announcements and the notification inbox.
    Guardian and student access is enforced again on each private file request.
 3. **Homework:** A verified student on the frozen roster and currently placed
@@ -38,6 +40,8 @@ approve a previous release gate, merge main, deploy, or start Phase 9.
    Event lists show metadata, not addresses, student files or message bodies.
    **Email, SMS and messaging providers are intentionally disabled.** There is
    no real channel setup, import of contact destinations, or outbound send.
+   Fee reminders, absence alerts, homework alerts and result-publication
+   alerts are not wired into the Phase 8 inbox.
 
 ## Permissions and setup
 

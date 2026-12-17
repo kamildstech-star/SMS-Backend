@@ -2093,6 +2093,208 @@
           }
         }
       }
+    },
+    "/api/v1/portal/children/{student}/attendance": {
+      "get": {
+        "summary": "Read official attendance history for one school-local month",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PortalAttendance"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/invoices/{id}/pdf": {
+      "get": {
+        "summary": "Download private fee invoice PDF",
+        "description": "Requires both a current verified link to this student and a fee document recorded for that same student.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/receipts/{id}/pdf": {
+      "get": {
+        "summary": "Download private fee receipt PDF",
+        "description": "Requires both a current verified link to this student and a fee document recorded for that same student.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2266,46 +2468,7 @@
             "$ref": "#/components/schemas/Child"
           },
           "attendance": {
-            "type": "object",
-            "properties": {
-              "from": {
-                "type": "string",
-                "format": "date"
-              },
-              "to": {
-                "type": "string",
-                "format": "date"
-              },
-              "recorded": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "present": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "late": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "absent": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "leave": {
-                "type": "integer",
-                "minimum": 0
-              }
-            },
-            "required": [
-              "from",
-              "to",
-              "recorded",
-              "present",
-              "late",
-              "absent",
-              "leave"
-            ]
+            "$ref": "#/components/schemas/PortalAttendance"
           },
           "fees": {
             "type": "object",
@@ -2342,6 +2505,10 @@
                     "balance_paisa": {
                       "type": "integer",
                       "minimum": 0
+                    },
+                    "issued_paisa": {
+                      "type": "integer",
+                      "minimum": 0
                     }
                   },
                   "required": [
@@ -2349,7 +2516,39 @@
                     "invoice_no",
                     "month",
                     "due_on",
-                    "balance_paisa"
+                    "balance_paisa",
+                    "issued_paisa"
+                  ]
+                },
+                "maxItems": 24
+              },
+              "receipts": {
+                "type": "array",
+                "maxItems": 24,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "receipt_no": {
+                      "type": "string"
+                    },
+                    "business_date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "amount_paisa": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "receipt_no",
+                    "business_date",
+                    "amount_paisa"
                   ]
                 }
               }
@@ -2357,7 +2556,8 @@
             "required": [
               "currency",
               "outstanding_paisa",
-              "invoices"
+              "invoices",
+              "receipts"
             ]
           },
           "results": {
@@ -3037,6 +3237,74 @@
           "available_at",
           "completed_at",
           "history"
+        ]
+      },
+      "PortalAttendance": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date"
+          },
+          "to": {
+            "type": "string",
+            "format": "date"
+          },
+          "recorded": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "present": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "late": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "absent": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "leave": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "present",
+                    "absent",
+                    "late",
+                    "leave"
+                  ]
+                }
+              },
+              "required": [
+                "date",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "recorded",
+          "present",
+          "late",
+          "absent",
+          "leave",
+          "days"
         ]
       }
     }

@@ -10,8 +10,10 @@ use App\Models\Role;
 use App\Models\School;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 final class PhaseEightPortalIdentityTest extends TestCase
@@ -130,10 +132,35 @@ final class PhaseEightPortalIdentityTest extends TestCase
         $this->getJson(self::CHILDREN)->assertUnauthorized();
     }
 
+    public function test_email_change_revokes_verified_access_until_a_new_school_verification(): void
+    {
+        $account = $this->actor('address-review', 'student');
+        $address = $account->email;
+        $this->sign($this->office);
+        $student = $this->student('Address review');
+        $old = $this->bind($account, $student);
+        $this->patchJson(self::API.'/users/'.$account->id, ['email' => 'changed@phase8.example.test'])->assertOk();
+        $this->assertDatabaseHas('portal_identities', [
+            'id' => $old, 'revoked_reason' => 'Account email changed.', 'revoked_by' => $this->office->id,
+        ]);
+        $this->patchJson(self::API.'/users/'.$account->id, ['email' => $address])->assertOk();
+        $this->sign($account);
+        $this->getJson(self::CHILDREN)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson(self::CHILDREN.'/'.$student)->assertNotFound();
+        $this->sign($this->office);
+        $this->assertNotSame($old, $this->bind($account, $student));
+        $this->sign($account);
+        $this->getJson(self::CHILDREN.'/'.$student)->assertOk();
+        $this->assertDatabaseCount('portal_identities', 2);
+    }
+
     public function test_linked_student_reads_only_official_attendance_own_fees_class_schedule_and_published_report(): void
     {
         $reviewer = $this->actor('reviewer', Role::ADMINISTRATOR);
         $account = $this->actor('academic-child', 'student');
+        $parent = $this->actor('academic-parent', 'parent');
+        $otherParent = $this->actor('unrelated-parent', 'parent');
+        $unlinked = $this->actor('unlinked-parent', 'parent');
         $this->sign($this->office);
         $student = $this->student('Academic', false);
         $year = $this->id('/academics/years', ['code' => 'Y27', 'name' => 'Fictional year', 'starts_on' => '2027-08-01', 'ends_on' => '2028-08-01']);
@@ -144,6 +171,17 @@ final class PhaseEightPortalIdentityTest extends TestCase
         $this->postJson(self::API."/academics/years/{$year}/activate", ['expected_current_year_id' => null])->assertOk();
         $this->postJson(self::API."/students/{$student}/enrollments", ['year_id' => $year, 'year_class_id' => $class, 'section_id' => $section, 'starts_on' => '2027-08-01'])->assertCreated();
         $this->bind($account, $student);
+        $sibling = $this->student('Academic sibling');
+        $other = $this->student('Unrelated child');
+        $guardian = $this->id('/guardians', ['name' => 'Fictional parent']);
+        $otherGuardian = $this->id('/guardians', ['name' => 'Fictional unrelated parent']);
+        $this->relationship($student, $guardian, true);
+        $this->relationship($sibling, $guardian, true);
+        $this->relationship($other, $otherGuardian, true);
+        foreach ([[$parent, $guardian], [$otherParent, $otherGuardian]] as [$family, $guardianId]) {
+            $this->postJson(self::IDENTITIES, ['user_id' => $family->id, 'guardian_id' => $guardianId,
+                'reason' => 'Fictional account verified separately'])->assertCreated();
+        }
 
         $head = $this->id('/fee-heads', ['name' => 'Fictional tuition', 'code' => 'FIC']);
         $this->id('/fee-structures', ['year_id' => $year, 'year_class_id' => $class, 'name' => 'Fictional flat fee',
@@ -152,12 +190,12 @@ final class PhaseEightPortalIdentityTest extends TestCase
         $preview = $this->postJson(self::API.'/fee-invoices/generate', $period + ['mode' => 'preview'])->assertOk()->json('data.preview_token');
         $this->postJson(self::API.'/fee-invoices/generate', $period + ['mode' => 'issue', 'preview_token' => $preview])->assertCreated();
 
-        foreach (['2028-07-17', '2028-07-18'] as $day) {
+        foreach (['2028-06-15', '2028-07-17', '2028-07-18'] as $day) {
             $attendance = $this->postJson(self::API.'/attendance/sessions', ['year_id' => $year, 'section_id' => $section, 'date' => $day])->assertCreated()->json('data');
             $record = self::API.'/attendance/sessions/'.$attendance['session']['id'];
             $marked = $this->patchJson($record, ['expected_version' => $attendance['session']['version'],
                 'records' => [['id' => $attendance['roster'][0]['id'], 'status' => $day === '2028-07-17' ? 'present' : 'absent']]])->assertOk()->json('data');
-            if ($day === '2028-07-17') {
+            if ($day !== '2028-07-18') {
                 $this->postJson($record.'/submit', ['expected_version' => $marked['session']['version']])->assertOk();
             }
         }
@@ -183,6 +221,9 @@ final class PhaseEightPortalIdentityTest extends TestCase
             ->assertJsonPath('data.attendance.recorded', 1)->assertJsonPath('data.attendance.present', 1)->assertJsonPath('data.attendance.absent', 0)
             ->assertJsonPath('data.fees.outstanding_paisa', 420000)->assertJsonPath('data.timetable.0.room', 'Fictional lab');
         $this->getJson($resultUrl)->assertNotFound();
+        $this->sign($parent);
+        $this->getJson(self::CHILDREN.'/'.$student)->assertOk()->assertJsonCount(0, 'data.results');
+        $this->getJson($resultUrl)->assertNotFound();
 
         $this->sign($this->office);
         $exam = $this->postJson($examUrl.'/subjects', ['expected_version' => $exam['version'], 'class_subject_id' => $course,
@@ -200,6 +241,79 @@ final class PhaseEightPortalIdentityTest extends TestCase
         $this->assertStringStartsWith('%PDF-', $pdf->getContent());
         $this->getJson($resultUrl.'?revision=2')->assertNotFound();
         $this->getJson($examUrl.'/results')->assertForbidden();
+
+        $this->sign($parent);
+        $this->getJson(self::CHILDREN)->assertOk()->assertJsonCount(2, 'data');
+        $this->getJson(self::CHILDREN.'/'.$sibling)->assertOk();
+        $this->getJson(self::CHILDREN.'/'.$other)->assertNotFound();
+        $this->getJson(self::CHILDREN.'/'.$student.'/attendance?month=2028-06')->assertOk()
+            ->assertHeader('Cache-Control', 'no-store, private')->assertJsonPath('data.absent', 1)
+            ->assertJsonPath('data.days.0.date', '2028-06-15')->assertJsonMissingPath('data.days.0.reason');
+        $this->getJson(self::CHILDREN.'/'.$student.'/attendance?month=2028-08')->assertUnprocessable();
+        $this->getJson(self::CHILDREN.'/'.$student.'/attendance?month=2028-13')->assertUnprocessable();
+        $this->get($resultUrl)->assertOk();
+        $overview = $this->getJson(self::CHILDREN.'/'.$student)->assertOk()->assertJsonPath('data.fees.outstanding_paisa', 420000)
+            ->assertJsonPath('data.fees.invoices.0.issued_paisa', 420000)->assertJsonCount(0, 'data.fees.receipts');
+        $invoice = $overview->json('data.fees.invoices.0.id');
+
+        $this->sign($this->office);
+        $this->postJson(self::API.'/fees/shifts', ['opening_paisa' => 0])->assertCreated();
+        foreach ([100000 => 320000, 320000 => 0] as $amount => $balance) {
+            $this->sign($this->office);
+            $payment = $this->postJson(self::API.'/fee-payments', [
+                'method' => 'cash', 'student_id' => $student, 'amount_paisa' => $amount, 'client_key' => (string) Str::uuid(),
+                'allocations' => [['invoice_id' => $invoice, 'amount_paisa' => $amount]],
+            ])->assertCreated()->json('data');
+            $this->getJson(self::API.'/fees/ledger?student_id='.$student)->assertOk()->assertJsonPath('data.balance_paisa', $balance);
+            $receipt = $payment['id'];
+            $this->sign($parent);
+            $this->getJson(self::CHILDREN.'/'.$student)->assertOk()->assertJsonPath('data.fees.outstanding_paisa', $balance)
+                ->assertJsonPath('data.fees.receipts.0.receipt_no', $payment['receipt_no'])
+                ->assertJsonPath('data.fees.receipts.0.amount_paisa', $amount)->assertJsonMissingPath('data.fees.receipts.0.bank_reference');
+            foreach (['invoices/'.$invoice, 'receipts/'.$receipt] as $document) {
+                $route = '/'.$document.'/pdf';
+                $response = $this->get(self::CHILDREN.'/'.$student.$route)->assertOk()
+                    ->assertHeader('Cache-Control', 'no-store, private')->assertHeader('Content-Type', 'application/pdf');
+                $this->assertStringStartsWith('%PDF-', $response->getContent());
+                $this->getJson(self::CHILDREN.'/'.$sibling.$route)->assertNotFound();
+                $this->sign($otherParent);
+                $this->getJson(self::CHILDREN.'/'.$other.$route)->assertNotFound();
+                $this->getJson(self::CHILDREN.'/'.$student.$route)->assertNotFound();
+                $this->sign($parent);
+            }
+        }
+        $this->sign($otherParent);
+        $this->getJson(self::CHILDREN)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $other);
+        $this->getJson(self::CHILDREN.'/'.$student)->assertNotFound();
+        $this->getJson($resultUrl)->assertNotFound();
+        $this->sign($unlinked);
+        $this->getJson(self::CHILDREN.'?admission_no='.$overview->json('data.student.admission_no'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson(self::CHILDREN.'/'.$student)->assertNotFound();
+        $this->getJson($resultUrl)->assertNotFound();
+
+        // Verify a failed notification attempt leaves populated academic and finance records untouched.
+        $this->sign($this->office);
+        $this->postJson(self::API.'/portal-office/announcements', [
+            'title' => 'Fictional isolation check', 'body' => 'Synthetic transaction boundary.', 'audience' => 'staff',
+        ])->assertCreated();
+        $snapshots = [];
+        foreach (['fee_invoices', 'fee_payments', 'fee_payment_allocations', 'student_attendance_records', 'exam_results'] as $table) {
+            $snapshots[$table] = DB::table($table)->orderBy('id')->get()->toJson();
+            $this->assertNotSame('[]', $snapshots[$table]);
+        }
+        $failOnce = true;
+        DB::listen(function (QueryExecuted $query) use (&$failOnce): void {
+            if ($failOnce && preg_match('/^insert into [`"]?portal_notification_attempts/i', $query->sql)) {
+                $failOnce = false;
+                throw new \RuntimeException('Synthetic worker failure with populated academic and finance ledgers');
+            }
+        });
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $this->assertFalse($failOnce);
+        $this->assertDatabaseHas('portal_notification_attempts', ['status' => 'pending', 'failure_code' => 'processing_failed']);
+        foreach ($snapshots as $table => $snapshot) {
+            $this->assertSame($snapshot, DB::table($table)->orderBy('id')->get()->toJson());
+        }
     }
 
     private function actor(string $name, string $role): User
@@ -214,7 +328,8 @@ final class PhaseEightPortalIdentityTest extends TestCase
     private function sign(User $user): void
     {
         $this->flushSession();
-        $this->withSession([Sessions::EPOCH_KEY => $user->session_epoch])->actingAs($user->refresh(), 'web');
+        $user->refresh();
+        $this->withSession([Sessions::EPOCH_KEY => $user->session_epoch])->actingAs($user, 'web');
     }
 
     private function id(string $path, array $data): int

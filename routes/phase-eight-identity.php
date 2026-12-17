@@ -16,5 +16,8 @@ Route::prefix('/portal-identities')->controller(PortalIdentityController::class)
 Route::prefix('/portal/children')->controller(PortalReadController::class)->group(function () use ($portalId): void {
     Route::get('/', 'children');
     Route::get('/{student}', 'dashboard')->where('student', $portalId);
+    Route::get('/{student}/attendance', 'attendance')->where('student', $portalId);
+    Route::get('/{student}/invoices/{id}/pdf', 'invoice')->where(['student' => $portalId, 'id' => $portalId]);
+    Route::get('/{student}/receipts/{id}/pdf', 'receipt')->where(['student' => $portalId, 'id' => $portalId]);
     Route::get('/{student}/report-cards/{exam}', 'reportCard')->where(['student' => $portalId, 'exam' => $portalId]);
 });
