@@ -6,6 +6,7 @@ use App\Domain\Academics\AcademicCatalog;
 use App\Domain\Assessments\AssessmentPermissions;
 use App\Domain\Attendance\AttendanceAccess;
 use App\Domain\Fees\FeeAccess;
+use App\Domain\HumanResources\PhaseNinePermissions;
 use App\Domain\Portal\PortalPermissions;
 use App\Domain\Students\StudentAccess;
 use App\Domain\Teaching\TeachingAccess;
@@ -37,6 +38,7 @@ final class AccessCatalog
         ...AssessmentPermissions::CAPABILITIES,
         ...TeachingAccess::PERMISSIONS,
         ...PortalPermissions::CAPABILITIES,
+        ...PhaseNinePermissions::CAPABILITIES,
     ];
 
     public static function initialize(): School
