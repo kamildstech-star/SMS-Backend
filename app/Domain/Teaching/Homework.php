@@ -139,6 +139,8 @@ final class Homework
     public function record(User $actor, int $id, int $student, array $input): array
     {
         TeachingAccess::require($actor, 'homework.view', 'homework.manage');
+        $score = $input['score'] ?? null;
+        StudentData::require($score === null || is_int($score), 'score', 'Enter a whole-number score between 0 and 100.');
         $d = StudentData::validate($input, ['expected_version' => StudentData::id(), 'received_on' => StudentData::date(),
             'feedback' => ['nullable', 'string', 'max:1500'], 'score' => ['nullable', 'integer', 'min:0', 'max:100']]);
 
@@ -152,7 +154,8 @@ final class Homework
                 'received_on', 'Enter a receipt date between publication and today.');
             $updates = ['received_on' => $d['received_on'], 'recorded_by' => $current->id];
             if (array_key_exists('feedback', $d)) {
-                $updates['feedback'] = trim($d['feedback'] ?? '') ?: null;
+                $feedback = trim($d['feedback'] ?? '');
+                $updates['feedback'] = $feedback === '' ? null : $feedback;
             }
             if (array_key_exists('score', $d)) {
                 $updates['score'] = $d['score'];
@@ -219,11 +222,34 @@ final class Homework
     {
         $attachments = $rows === [] ? collect() : StudentData::scoped('homework_attachments', $school)->whereIn('homework_id', array_column($rows, 'id'))
             ->orderBy('id')->get(['id', 'homework_id', 'name', 'mime', 'size'])->groupBy('homework_id');
+        $published = array_filter($rows, fn ($r) => $r->status !== 'draft');
+        $completion = $published === [] ? collect() : DB::table('homework_receipts as hr')
+            ->join('homework_assignments as hw', fn ($j) => $j->on('hw.school_id', '=', 'hr.school_id')->on('hw.id', '=', 'hr.homework_id'))
+            ->where('hr.school_id', $school)->whereIn('hr.homework_id', array_column($published, 'id'))
+            ->select('hr.homework_id')->groupBy('hr.homework_id')
+            ->selectRaw('count(*) as roster_count')
+            ->selectRaw('count(hr.received_on) as received_count')
+            ->selectRaw('sum(case when hr.received_on is not null and (hr.score is not null or hr.feedback is not null) then 1 else 0 end) as reviewed_count')
+            ->selectRaw('sum(case when hr.received_on > hw.due_on then 1 else 0 end) as late_count')
+            ->get()->keyBy('homework_id');
 
-        return array_map(fn ($r) => StudentData::fields($r, ['id', 'year_id', 'section_id', 'class_subject_id', 'title', 'instructions',
-            'due_on', 'published_on', 'section_name', 'class_name', 'subject_name', 'status', 'version']) + [
-                'attachments' => ($attachments->get($r->id) ?? collect())->map(fn ($file) => StudentData::fields($file, ['id', 'name', 'mime'])
-                    + ['size' => (int) $file->size])->all(),
-            ], $rows);
+        return array_map(function ($r) use ($attachments, $completion): array {
+            $counts = $completion->get($r->id);
+            $total = (int) ($counts->roster_count ?? 0);
+            $received = (int) ($counts->received_count ?? 0);
+
+            return StudentData::fields($r, ['id', 'year_id', 'section_id', 'class_subject_id', 'title', 'instructions',
+                'due_on', 'published_on', 'section_name', 'class_name', 'subject_name', 'status', 'version']) + [
+                    'attachments' => ($attachments->get($r->id) ?? collect())->map(fn ($file) => StudentData::fields($file, ['id', 'name', 'mime'])
+                        + ['size' => (int) $file->size])->all(),
+                    'completion' => $r->status === 'draft' ? null : [
+                        'total' => $total,
+                        'received' => $received,
+                        'not_received' => $total - $received,
+                        'reviewed' => (int) ($counts->reviewed_count ?? 0),
+                        'late' => (int) ($counts->late_count ?? 0),
+                    ],
+                ];
+        }, $rows);
     }
 }

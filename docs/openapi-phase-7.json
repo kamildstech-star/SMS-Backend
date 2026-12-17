@@ -230,6 +230,11 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 7
+                  },
+                  "effective_on": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "School-local date. Defaults to the earliest editable date (today or the version/year start, whichever is later)."
                   }
                 },
                 "required": [
@@ -565,7 +570,7 @@
     "/api/v1/timetable/{id}": {
       "patch": {
         "summary": "Update recurring class slot",
-        "description": "Requires timetable.view and timetable.manage. Changes are scoped to the school and saved under its shared transaction lock. Revalidates conflict rules after an edit.",
+        "description": "Requires timetable.view and timetable.manage. Changes are scoped to the school and saved under its shared transaction lock. Revalidates conflict rules after an edit. Earlier weeks remain unchanged; a future revision can return a new slot id and version.",
         "responses": {
           "200": {
             "description": "Success",
@@ -654,6 +659,11 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 7
+                  },
+                  "effective_on": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "School-local date. Defaults to the earliest editable date (today or the version/year start, whichever is later)."
                   }
                 },
                 "required": [
@@ -665,8 +675,8 @@
         }
       },
       "delete": {
-        "summary": "Remove recurring class slot",
-        "description": "Requires timetable.view and timetable.manage. Changes are scoped to the school and saved under its shared transaction lock.",
+        "summary": "End a recurring class slot",
+        "description": "Requires timetable.view and timetable.manage. Changes are scoped to the school and saved under its shared transaction lock. Earlier occurrences remain available; an unused template can be removed.",
         "responses": {
           "200": {
             "description": "Success",
@@ -726,6 +736,11 @@
                   "expected_version": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "effective_on": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "School-local date. Defaults to the earliest editable date (today or the version/year start, whichever is later)."
                   }
                 },
                 "required": [
@@ -1463,19 +1478,7 @@
           "200": {
             "description": "Success",
             "content": {
-              "application/pdf": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/jpeg": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              },
-              "image/png": {
+              "application/octet-stream": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -2187,6 +2190,18 @@
                 "type": "null"
               }
             ]
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date"
+          },
+          "effective_until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Exclusive cutoff. Null means the end of the academic year."
           }
         },
         "required": [
@@ -2207,7 +2222,9 @@
           "room_name",
           "period_name",
           "version",
-          "substitution"
+          "substitution",
+          "effective_from",
+          "effective_until"
         ]
       },
       "SlotOccurrence": {
@@ -2328,6 +2345,52 @@
             "items": {
               "$ref": "#/components/schemas/Attachment"
             }
+          },
+          "completion": {
+            "oneOf": [
+              {
+                "type": "object",
+                "description": "Completion for the frozen publication roster. Received includes reviewed and late submissions; late is based on the recorded receipt date, not the date of staff entry.",
+                "properties": {
+                  "total": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300
+                  },
+                  "received": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300
+                  },
+                  "not_received": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300
+                  },
+                  "reviewed": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300
+                  },
+                  "late": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 300
+                  }
+                },
+                "required": [
+                  "total",
+                  "received",
+                  "not_received",
+                  "reviewed",
+                  "late"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for drafts."
           }
         },
         "required": [
@@ -2344,7 +2407,8 @@
           "status",
           "published_on",
           "version",
-          "attachments"
+          "attachments",
+          "completion"
         ]
       },
       "Submission": {

@@ -117,6 +117,46 @@ final class PhaseSevenTeachingTest extends TestCase
         $this->putJson($url.'/'.$one['id'].'/substitution', array_replace($sub, ['on' => '2028-12-11', 'expected_version' => 3]))->assertUnprocessable();
     }
 
+    public function test_permanent_change_after_past_cover_preserves_week_one_and_two_for_all_views(): void
+    {
+        $this->sign($this->admin);
+        $url = self::API.'/timetable';
+        $room = $this->postJson($url.'/rooms', ['code' => 'A', 'name' => 'Room A'])->assertCreated()->json('data.id');
+        $period = $this->postJson($url.'/periods', ['name' => 'First', 'starts_at' => '08:00', 'ends_at' => '08:45'])->assertCreated()->json('data.id');
+        $successor = $this->user('successor', 'teacher');
+        $successorId = $this->insert('staff', ['name' => 'Fictional successor teacher', 'employee_no' => 'T3', 'user_id' => $successor->id]);
+        $this->assign($successorId, $this->a);
+        $slot = $this->postJson($url, ['year_id' => $this->year, 'section_id' => $this->a, 'class_subject_id' => $this->subject,
+            'teacher_id' => $this->teacherId, 'room_id' => $room, 'period_id' => $period, 'weekday' => 1])->assertCreated()->json('data');
+        $this->putJson($url.'/'.$slot['id'].'/substitution', ['expected_version' => 1, 'teacher_id' => $this->coverId,
+            'on' => '2028-12-11', 'reason' => 'Synthetic one-day cover'])->assertOk();
+        $this->travelTo(now('UTC')->setDate(2028, 12, 15)->setTime(11, 0));
+        $fresh = $this->patchJson($url.'/'.$slot['id'], ['expected_version' => 2, 'teacher_id' => $successorId,
+            'effective_on' => '2028-12-18'])->assertOk()->assertJsonPath('data.teacher_id', $successorId)->json('data');
+        $this->assertNotSame($slot['id'], $fresh['id']);
+        $this->getJson($url.'?on=2028-12-04')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.teacher_id', $this->teacherId);
+        $this->getJson($url.'?on=2028-12-11')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.substitution.teacher_id', $this->coverId);
+        $this->getJson($url.'?on=2028-12-18')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.teacher_id', $successorId);
+        $this->sign($successor);
+        $this->getJson(self::API.'/teacher-workspace?on=2028-12-18')->assertOk()->assertJsonCount(1, 'data.schedule')
+            ->assertJsonPath('data.schedule.0.teacher_id', $successorId);
+    }
+
+    public function test_timetable_history_is_not_rewritten_when_a_slot_without_cover_changes_room(): void
+    {
+        $this->sign($this->admin);
+        $url = self::API.'/timetable';
+        $roomA = $this->postJson($url.'/rooms', ['code' => 'A', 'name' => 'Room A'])->assertCreated()->json('data.id');
+        $roomB = $this->postJson($url.'/rooms', ['code' => 'B', 'name' => 'Room B'])->assertCreated()->json('data.id');
+        $period = $this->postJson($url.'/periods', ['name' => 'First', 'starts_at' => '08:00', 'ends_at' => '08:45'])->assertCreated()->json('data.id');
+        $slot = $this->postJson($url, ['year_id' => $this->year, 'section_id' => $this->a, 'class_subject_id' => $this->subject,
+            'teacher_id' => $this->teacherId, 'room_id' => $roomA, 'period_id' => $period, 'weekday' => 1])->assertCreated()->json('data');
+        $this->travelTo(now('UTC')->setDate(2028, 12, 15)->setTime(11, 0));
+        $this->patchJson($url.'/'.$slot['id'], ['expected_version' => 1, 'room_id' => $roomB, 'effective_on' => '2028-12-18'])->assertOk();
+        $this->getJson($url.'?on=2028-12-04')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.room_id', $roomA);
+        $this->getJson($url.'?on=2028-12-18')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.room_id', $roomB);
+    }
+
     public function test_assigned_teacher_publishes_private_homework_and_records_offline_completion(): void
     {
         Storage::fake('local');
@@ -156,6 +196,79 @@ final class PhaseSevenTeachingTest extends TestCase
         $this->sign($this->user('pupil', 'student'));
         $this->get($attachment)->assertForbidden();
         $this->getJson($path.'/submissions')->assertForbidden();
+    }
+
+    public function test_assignment_completion_uses_frozen_roster_and_reports_receipts_review_and_late_separately(): void
+    {
+        $unreceived = $this->pupil('LATE-CANDIDATE', $this->a);
+        $this->sign($this->teacher);
+        $id = $this->postJson(self::API.'/homework', [
+            'year_id' => $this->year, 'section_id' => $this->a, 'class_subject_id' => $this->subject,
+            'title' => 'Synthetic completion draft', 'instructions' => 'Complete exercise one.', 'due_on' => '2028-12-01',
+        ])->assertCreated()->assertJsonPath('data.completion', null)->json('data.id');
+        $path = self::API.'/homework/'.$id;
+        $draft = $this->patchJson($path, ['expected_version' => 1, 'instructions' => 'Complete exercises one and two.'])
+            ->assertOk()->assertJsonPath('data.instructions', 'Complete exercises one and two.')->json('data');
+        $this->patchJson($path, ['expected_version' => 1, 'instructions' => 'Stale editor must not overwrite.'])->assertConflict();
+        $published = $this->postJson($path.'/publish', ['expected_version' => $draft['version']])->assertOk()
+            ->assertJsonPath('data.completion', ['total' => 2, 'received' => 0, 'not_received' => 2, 'reviewed' => 0, 'late' => 0])->json('data');
+        $newStudent = $this->pupil('ENROLLED-LATER', $this->a);
+        $this->getJson($path.'/submissions')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonMissing(['student_id' => $newStudent]);
+        $this->travelTo(now('UTC')->setDate(2028, 12, 2)->setTime(11, 0));
+        $received = $this->putJson($path.'/submissions/'.$this->pupil, [
+            'expected_version' => $published['version'], 'received_on' => '2028-12-02', 'score' => 0,
+        ])->assertOk()->assertJsonPath('data.completion', ['total' => 2, 'received' => 1, 'not_received' => 1, 'reviewed' => 1, 'late' => 1])->json('data');
+        $this->getJson(self::API.'/homework?status=published')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.completion', $received['completion']);
+        $closed = $this->postJson($path.'/close', ['expected_version' => $received['version']])->assertOk()
+            ->assertJsonPath('data.completion', $received['completion'])->json('data');
+        $this->putJson($path.'/submissions/'.$unreceived, [
+            'expected_version' => $closed['version'], 'received_on' => '2028-12-02',
+        ])->assertConflict();
+        $this->putJson($path.'/submissions/'.$this->pupil, [
+            'expected_version' => $closed['version'], 'received_on' => '2028-12-02', 'score' => null,
+        ])->assertOk()->assertJsonPath('data.completion.reviewed', 0)->assertJsonPath('data.completion.received', 1);
+    }
+
+    public function test_assignment_receipts_validate_exact_scores_and_keep_literal_zero_feedback(): void
+    {
+        Storage::fake('local');
+        $this->sign($this->teacher);
+        $id = $this->postJson(self::API.'/homework', [
+            'year_id' => $this->year, 'section_id' => $this->a, 'class_subject_id' => $this->subject,
+            'title' => 'Synthetic receipt', 'instructions' => 'Complete exercise one.', 'due_on' => '2028-12-01',
+        ])->assertCreated()->json('data.id');
+        $path = self::API.'/homework/'.$id;
+        $this->post($path.'/attachments', ['expected_version' => 1,
+            'file' => UploadedFile::fake()->createWithContent('ordinary.txt', 'This ordinary text file is not an accepted handout type.'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->assertDatabaseCount('homework_attachments', 0);
+        $this->postJson($path.'/publish', ['expected_version' => 1])->assertOk();
+        $receipt = ['expected_version' => 2, 'received_on' => '2028-11-30'];
+        $this->putJson($path.'/submissions/'.$this->pupil, $receipt + ['score' => 101])->assertUnprocessable()->assertJsonValidationErrors('score');
+        $this->putJson($path.'/submissions/'.$this->pupil, $receipt + ['score' => true])->assertUnprocessable()->assertJsonValidationErrors('score');
+        $this->putJson($path.'/submissions/'.$this->pupil, $receipt + ['feedback' => '0'])->assertOk()->assertJsonPath('data.version', 3);
+        $this->getJson($path.'/submissions')->assertOk()->assertJsonPath('data.0.feedback', '0')
+            ->assertJsonPath('data.0.status', 'reviewed')->assertJsonPath('data.0.late', false);
+    }
+
+    public function test_teacher_workspace_counts_only_current_delegated_sections_with_dated_placements(): void
+    {
+        $second = $this->pupil('A-SECOND', $this->a);
+        $future = $this->pupil('A-FUTURE', $this->a);
+        DB::table('enrollments')->where('student_id', $future)->update(['starts_on' => '2028-12-15']);
+        DB::table('enrollment_placements')->where('student_id', $future)->update(['starts_on' => '2028-12-15']);
+        $this->assign($this->teacherId, $this->b);
+        DB::table('teacher_assignments')->where('section_id', $this->b)->where('staff_id', $this->teacherId)
+            ->update(['ends_on' => '2028-11-01']);
+        $this->sign($this->teacher);
+        $this->getJson(self::API.'/teacher-workspace')->assertOk()->assertJsonPath('data.student_total', 2)
+            ->assertJsonCount(1, 'data.classes')->assertJsonPath('data.classes.0.student_count', 2)
+            ->assertJsonFragment(['id' => $second, 'admission_no' => 'P7-A-SECOND'])
+            ->assertJsonMissing(['admission_no' => 'P7-B'])->assertJsonMissing(['admission_no' => 'P7-A-FUTURE']);
+        $this->getJson(self::API.'/teacher-workspace?on=2028-10-30')->assertOk()->assertJsonPath('data.student_total', 2)
+            ->assertJsonMissing(['admission_no' => 'P7-B']);
     }
 
     private function sign(User $user): void

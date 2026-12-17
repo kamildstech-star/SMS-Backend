@@ -86,7 +86,7 @@ final class Timetable
             ->join('staff as st', fn ($j) => $j->on('st.school_id', '=', 'su.school_id')->on('st.id', '=', 'su.teacher_id'))
             ->where('su.school_id', $school)->whereBetween('su.on', [$monday->toDateString(), $last])
             ->select(['su.id', 'su.slot_id', 'su.on', 'su.teacher_id', 'su.reason', 'st.name as teacher_name']);
-        $rows = $this->rows($school)->where('sl.year_id', $year)
+        $rows = $this->during($this->rows($school)->where('sl.year_id', $year), $monday->toDateString(), $monday->addWeek()->toDateString())
             ->leftJoinSub($substitutions, 'replacement', fn ($j) => $j->on('replacement.slot_id', '=', 'sl.id'))
             ->addSelect(['replacement.id as replacement_id', 'replacement.on as replacement_on',
                 'replacement.teacher_id as replacement_teacher_id', 'replacement.teacher_name as replacement_teacher_name',
@@ -107,7 +107,8 @@ final class Timetable
 
         return $rows->map(function ($r) use ($monday, $academicYear, $holidays, $all, $dated) {
             $date = $monday->addDays((int) $r->weekday - 1)->toDateString();
-            if ($date < $academicYear->starts_on || $date >= $academicYear->ends_on
+            if ($date < max($academicYear->starts_on, $r->effective_from ?? $academicYear->starts_on)
+                || $date >= min($academicYear->ends_on, $r->effective_until ?? $academicYear->ends_on)
                 || $holidays->contains(fn ($h) => $h->starts_on <= $date && $h->ends_on > $date)) {
                 return null;
             }
@@ -184,48 +185,61 @@ final class Timetable
             'teacher_id' => StudentData::id(), 'room_id' => StudentData::id(), 'period_id' => StudentData::id(),
             'weekday' => ['required', 'integer', 'between:1,7'],
         ];
-        $d = StudentData::validate($input, $id === null ? $rules : array_map(fn ($r) => ['sometimes', ...$r], $rules)
-            + ['expected_version' => StudentData::id()]);
+        $d = StudentData::validate($input, ($id === null ? $rules : array_map(fn ($r) => ['sometimes', ...$r], $rules)
+            + ['expected_version' => StudentData::id()]) + ['effective_on' => ['date_format:Y-m-d']]);
 
         return $this->writes->write($actor, function (School $school, User $current) use ($id, $d) {
             TeachingAccess::require($current, 'timetable.view', 'timetable.manage');
             $old = $id === null ? null : $this->editable($school->id, $id, $d['expected_version']);
-            $fields = array_diff_key($d, ['expected_version' => true]) + ($old ? StudentData::fields($old, [
+            $fields = array_diff_key($d, ['expected_version' => true, 'effective_on' => true]) + ($old ? StudentData::fields($old, [
                 'year_id', 'section_id', 'class_subject_id', 'teacher_id', 'room_id', 'period_id', 'weekday',
             ]) : []);
             $section = TeachingAccess::context($school->id, $fields);
             $year = StudentData::find('academic_years', $school->id, $fields['year_id']);
+            StudentData::require($old === null || (int) $old->year_id === (int) $year->id, 'year_id', 'Create a separate lesson in another academic year.');
+            [$from, $until, $oldStart] = $this->effectiveDates($school, $year, $old, $d['effective_on'] ?? null);
+            if ($old !== null) {
+                $this->requireNoFutureCover($school->id, $id, $from);
+            }
             $period = StudentData::find('teaching_periods', $school->id, $fields['period_id']);
             $room = StudentData::find('teaching_rooms', $school->id, $fields['room_id']);
             StudentData::require((bool) $period->is_active && ! $period->is_break, 'period_id', 'Use an active teaching period, not a break.');
             StudentData::require((bool) $room->is_active, 'room_id', 'Select an active room.');
-            $assigned = TeachingAccess::assignments($school->id)->where('ta.year_id', $year->id)
+            $first = $this->firstOccurrence($from, $fields['weekday']);
+            StudentData::require($first < $until, 'effective_on', 'This date range has no occurrence of the selected weekday.');
+            $assigned = TeachingAccess::on(TeachingAccess::assignments($school->id)->where('ta.year_id', $year->id)
                 ->where('ta.section_id', $section->id)->where('ta.class_subject_id', $fields['class_subject_id'])
-                ->where('ta.staff_id', $fields['teacher_id'])->where('ta.role', 'subject')->exists();
-            StudentData::require($assigned, 'teacher_id', 'Select an active teacher assigned to this section and subject.');
+                ->where('ta.staff_id', $fields['teacher_id'])->where('ta.role', 'subject'), $first)->exists();
+            StudentData::require($assigned, 'teacher_id', 'Select an active teacher assigned to this section and subject on the first occurrence.');
             $starts = $this->sqlTime($period->starts_at);
             $ends = $this->sqlTime($period->ends_at);
-            $overlaps = $this->rows($school->id)->where('sl.weekday', $fields['weekday'])
-                ->where('yr.starts_on', '<', $year->ends_on)->where('yr.ends_on', '>', $year->starts_on)
+            $overlaps = $this->during($this->rows($school->id), $from, $until)->where('sl.weekday', $fields['weekday'])
                 ->where('pe.starts_at', '<', $ends)->where('pe.ends_at', '>', $starts)
                 ->when($id !== null, fn ($q) => $q->where('sl.id', '!=', $id));
             $collisions = (clone $overlaps)->where(fn ($q) => $q->where('sl.teacher_id', $fields['teacher_id'])
-                ->orWhere('sl.room_id', $room->id)->orWhere('sl.section_id', $section->id))->addSelect(['yr.starts_on as year_start', 'yr.ends_on as year_end'])->get();
+                ->orWhere('sl.room_id', $room->id)->orWhere('sl.section_id', $section->id))->get();
             foreach ($collisions as $existing) {
-                $first = CarbonImmutable::parse(max($year->starts_on, $existing->year_start));
-                $first = $first->addDays(((int) $fields['weekday'] - $first->isoWeekday() + 7) % 7)->toDateString();
-                abort_if($first < min($year->ends_on, $existing->year_end), 409, 'Teacher, room or section already has an overlapping lesson.');
+                $first = $this->firstOccurrence(max($from, $existing->year_start, $existing->effective_from ?? $existing->year_start), $fields['weekday']);
+                abort_if($first < min($until, $existing->year_end, $existing->effective_until ?? $existing->year_end), 409,
+                    'Teacher, room or section already has an overlapping lesson.');
             }
             $hasSub = $overlaps->join('teaching_substitutions as su', fn ($j) => $j->on('su.school_id', '=', 'sl.school_id')->on('su.slot_id', '=', 'sl.id'))
-                ->where('su.teacher_id', $fields['teacher_id'])->where('su.on', '>=', $year->starts_on)->where('su.on', '<', $year->ends_on)->exists();
+                ->where('su.teacher_id', $fields['teacher_id'])->where('su.on', '>=', $from)->where('su.on', '<', $until)->exists();
             abort_if($hasSub, 409, 'The teacher already covers an overlapping dated lesson.');
             $fields['year_class_id'] = (int) $section->year_class_id;
+            $fields['effective_from'] = $from;
+            $replaces = null;
             if ($old === null) {
                 $id = StudentData::insert('teaching_slots', $school->id, $fields);
+            } elseif ($from > $oldStart) {
+                $replaces = $id;
+                StudentData::update('teaching_slots', $school->id, $id, ['effective_until' => $from, 'version' => $old->version + 1]);
+                $id = StudentData::insert('teaching_slots', $school->id, $fields + ['effective_until' => $old->effective_until]);
             } else {
                 StudentData::update('teaching_slots', $school->id, $id, $fields + ['version' => $old->version + 1]);
             }
-            Audit::record($school->id, $current->id, 'timetable.lesson.saved', 'teaching_slots', $id);
+            Audit::record($school->id, $current->id, 'timetable.lesson.saved', 'teaching_slots', $id,
+                ['effective_from' => $from, 'replaces_slot_id' => $replaces]);
 
             return $this->projectSlot($this->rows($school->id)->where('sl.id', $id)->firstOrFail());
         });
@@ -234,12 +248,19 @@ final class Timetable
     public function delete(User $actor, int $id, array $input): void
     {
         TeachingAccess::require($actor, 'timetable.view', 'timetable.manage');
-        $d = StudentData::validate($input, ['expected_version' => StudentData::id()]);
+        $d = StudentData::validate($input, ['expected_version' => StudentData::id(), 'effective_on' => ['date_format:Y-m-d']]);
         $this->writes->write($actor, function (School $school, User $current) use ($id, $d): void {
             TeachingAccess::require($current, 'timetable.view', 'timetable.manage');
-            $this->editable($school->id, $id, $d['expected_version']);
-            StudentData::scoped('teaching_slots', $school->id)->where('id', $id)->delete();
-            Audit::record($school->id, $current->id, 'timetable.lesson.removed', 'teaching_slots', $id);
+            $slot = $this->editable($school->id, $id, $d['expected_version']);
+            $year = StudentData::find('academic_years', $school->id, $slot->year_id);
+            [$from, , $oldStart] = $this->effectiveDates($school, $year, $slot, $d['effective_on'] ?? null);
+            $this->requireNoFutureCover($school->id, $id, $from);
+            if ($from > $oldStart) {
+                StudentData::update('teaching_slots', $school->id, $id, ['effective_until' => $from, 'version' => $slot->version + 1]);
+            } else {
+                StudentData::scoped('teaching_slots', $school->id)->where('id', $id)->delete();
+            }
+            Audit::record($school->id, $current->id, 'timetable.lesson.removed', 'teaching_slots', $id, ['effective_on' => $from]);
         });
     }
 
@@ -252,11 +273,12 @@ final class Timetable
 
         return $this->writes->write($actor, function (School $school, User $current) use ($id, $d, $delete) {
             TeachingAccess::require($current, 'timetable.view', 'timetable.manage');
-            $slot = $this->editable($school->id, $id, $d['expected_version'], true);
+            $slot = $this->editable($school->id, $id, $d['expected_version']);
             $year = StudentData::find('academic_years', $school->id, $slot->year_id);
             $on = $d['on'];
-            StudentData::require($on >= max(TeachingAccess::today($school), $year->starts_on) && $on < $year->ends_on
-                && CarbonImmutable::parse($on)->isoWeekday() === (int) $slot->weekday, 'on', 'Select today or a future occurrence of this lesson in its academic year.');
+            StudentData::require($on >= max(TeachingAccess::today($school), $year->starts_on, $slot->effective_from ?? $year->starts_on)
+                && $on < min($year->ends_on, $slot->effective_until ?? $year->ends_on)
+                && CarbonImmutable::parse($on)->isoWeekday() === (int) $slot->weekday, 'on', 'Select today or a future occurrence within this lesson version.');
             $holiday = DB::table('school_holidays')->where('school_id', $school->id)->where('year_id', $year->id)
                 ->where('is_active', true)->where('kind', 'holiday')->whereDate('starts_on', '<=', $on)->whereDate('ends_on', '>', $on)->exists();
             StudentData::require(! $holiday, 'on', 'No teaching lesson occurs on this holiday.');
@@ -270,8 +292,8 @@ final class Timetable
             StudentData::require((bool) $teacher->is_active && (bool) $teacher->is_teaching_eligible, 'teacher_id', 'Select an active teaching staff member.');
             StudentData::require($delete || $teacherId !== (int) $slot->teacher_id, 'teacher_id', 'Select a different teacher to cover this lesson.');
             $period = StudentData::find('teaching_periods', $school->id, $slot->period_id);
-            $conflict = $this->rows($school->id)->where('sl.id', '!=', $id)->where('sl.weekday', $slot->weekday)
-                ->where('yr.starts_on', '<=', $on)->where('yr.ends_on', '>', $on)
+            $conflict = $this->during($this->rows($school->id), $on, CarbonImmutable::parse($on)->addDay()->toDateString())
+                ->where('sl.id', '!=', $id)->where('sl.weekday', $slot->weekday)
                 ->where('pe.starts_at', '<', $this->sqlTime($period->ends_at))->where('pe.ends_at', '>', $this->sqlTime($period->starts_at))
                 ->leftJoin('teaching_substitutions as su', fn ($j) => $j->on('su.school_id', '=', 'sl.school_id')
                     ->on('su.slot_id', '=', 'sl.id')->where('su.on', $on))
@@ -299,16 +321,47 @@ final class Timetable
         });
     }
 
-    private function editable(int $school, int $id, int $version, bool $substitution = false): object
+    private function editable(int $school, int $id, int $version): object
     {
         $slot = StudentData::find('teaching_slots', $school, $id);
         $year = StudentData::find('academic_years', $school, $slot->year_id);
         abort_if($year->status === 'closed', 409, 'Closed academic years are read-only.');
         abort_if((int) $slot->version !== $version, 409, 'The timetable was changed. Reload before saving.');
-        abort_if(! $substitution && StudentData::scoped('teaching_substitutions', $school)->where('slot_id', $id)->exists(),
-            409, 'Lessons with substitution records cannot be changed or removed.');
 
         return $slot;
+    }
+
+    private function effectiveDates(School $school, object $year, ?object $slot, ?string $requested): array
+    {
+        $oldStart = max($year->starts_on, $slot?->effective_from ?? $year->starts_on);
+        $earliest = max(TeachingAccess::today($school), $oldStart);
+        $until = min($year->ends_on, $slot?->effective_until ?? $year->ends_on);
+        abort_if($earliest >= $until, 409, 'This lesson version has already ended.');
+        $from = $requested ?? $earliest;
+        StudentData::require($from >= $earliest && $from < $until, 'effective_on',
+            'Choose today or a future date within this lesson version and its academic year.');
+
+        return [$from, $until, $oldStart];
+    }
+
+    private function requireNoFutureCover(int $school, int $slot, string $from): void
+    {
+        abort_if(StudentData::scoped('teaching_substitutions', $school)->where('slot_id', $slot)->where('on', '>=', $from)->exists(),
+            409, 'Remove or reschedule future cover on or after the effective date before changing this lesson.');
+    }
+
+    private function during(Builder $query, string $from, string $until): Builder
+    {
+        return $query->where('yr.starts_on', '<', $until)->where('yr.ends_on', '>', $from)
+            ->where(fn ($q) => $q->whereNull('sl.effective_from')->orWhere('sl.effective_from', '<', $until))
+            ->where(fn ($q) => $q->whereNull('sl.effective_until')->orWhere('sl.effective_until', '>', $from));
+    }
+
+    private function firstOccurrence(string $from, int $weekday): string
+    {
+        $day = CarbonImmutable::parse($from);
+
+        return $day->addDays(($weekday - $day->isoWeekday() + 7) % 7)->toDateString();
     }
 
     private function rows(int $school): Builder
@@ -323,7 +376,7 @@ final class Timetable
             ->join('staff as st', fn ($j) => $j->on('st.school_id', '=', 'sl.school_id')->on('st.id', '=', 'sl.teacher_id'))
             ->join('teaching_rooms as ro', fn ($j) => $j->on('ro.school_id', '=', 'sl.school_id')->on('ro.id', '=', 'sl.room_id'))
             ->join('teaching_periods as pe', fn ($j) => $j->on('pe.school_id', '=', 'sl.school_id')->on('pe.id', '=', 'sl.period_id'))
-            ->where('sl.school_id', $school)->select(['sl.*', 'se.name as section_name', 'cl.name as class_name',
+            ->where('sl.school_id', $school)->select(['sl.*', 'yr.starts_on as year_start', 'yr.ends_on as year_end', 'se.name as section_name', 'cl.name as class_name',
                 'sb.name as subject_name', 'st.name as teacher_name', 'ro.name as room_name', 'pe.name as period_name', 'pe.starts_at', 'pe.ends_at']);
     }
 
@@ -338,6 +391,8 @@ final class Timetable
             'section_name', 'class_name', 'subject_name', 'teacher_name', 'room_name', 'period_name', 'version']) + [
                 'weekday' => (int) $r->weekday, 'starts_at' => substr($r->starts_at, 0, 5), 'ends_at' => substr($r->ends_at, 0, 5),
                 'substitution' => $replacement,
+                'effective_from' => max($r->year_start, $r->effective_from ?? $r->year_start),
+                'effective_until' => $r->effective_until,
             ];
     }
 
