@@ -1,0 +1,3044 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SMS API — Phase 8 portal and communications",
+    "version": "1.0",
+    "description": "First-party Sanctum cookie session with CSRF. Do not use bearer tokens. Provider channels are disabled. Examples and verification use fictional data."
+  },
+  "paths": {
+    "/api/v1/portal-identities": {
+      "get": {
+        "summary": "List identity links",
+        "description": "School staff with portal.identity.manage only; confirm identity outside the app.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Identity"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "revoked"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Verify school account identity",
+        "description": "School staff with portal.identity.manage only; confirm identity outside the app. Supply student_id or guardian_id, not both.",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Identity"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "guardian_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "student_id": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "user_id",
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal-identities/options": {
+      "get": {
+        "summary": "Find eligible identity options",
+        "description": "School staff with portal.identity.manage only; confirm identity outside the app.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/IdentityOptions"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal-identities/{id}": {
+      "delete": {
+        "summary": "Revoke verified identity",
+        "description": "School staff with portal.identity.manage only; confirm identity outside the app.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Identity"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/children": {
+      "get": {
+        "summary": "List linked children or own pupil record",
+        "description": "Requires isolated built-in family role and portal.view. An eligible unlinked viewer receives an empty data array.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Child"
+                      }
+                    },
+                    "viewer_kind": {
+                      "type": "string",
+                      "enum": [
+                        "parent",
+                        "student"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "viewer_kind"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    },
+    "/api/v1/portal/children/{student}": {
+      "get": {
+        "summary": "Read pupil portal projections",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Dashboard"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/report-cards/{exam}": {
+      "get": {
+        "summary": "Download private published report card",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "exam",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "revision",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/homework": {
+      "get": {
+        "summary": "Read this pupil’s visible homework",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Homework"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/homework/{id}/attachments/{attachment}": {
+      "get": {
+        "summary": "Download assignment file",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "attachment",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/homework/{id}/submission": {
+      "post": {
+        "summary": "Submit homework once from a linked student account",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope. Parents cannot submit. Only current learners on the frozen roster can upload. An exact replay returns the already accepted receipt.",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Homework"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                },
+                "required": [
+                  "file"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Download submitted work",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/homework/{id}/portal-submissions": {
+      "get": {
+        "summary": "List online submissions",
+        "description": "Requires existing homework grants and a current assigned section and subject, or specifically delegated school office access.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/StaffSubmission"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/homework/{id}/portal-submissions/{student}": {
+      "put": {
+        "summary": "Review one online pupil submission",
+        "description": "Requires existing homework grants and a current assigned section and subject, or specifically delegated school office access.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/StaffSubmission"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "feedback": {
+                    "oneOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "score": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/homework/{id}/portal-submissions/{student}/file": {
+      "get": {
+        "summary": "Download one online submission",
+        "description": "Requires existing homework grants and a current assigned section and subject, or specifically delegated school office access.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal/children/{student}/care": {
+      "get": {
+        "summary": "Read the viewer’s own requests and replies",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Care"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Request leave, send a note or propose a meeting",
+        "description": "Requires the viewer’s current school-verified link and permitted pupil scope.",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Care"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "student",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "leave",
+                      "message",
+                      "meeting"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "starts_on": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ends_on": {
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "format": "date"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "subject",
+                  "message"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal-office/care": {
+      "get": {
+        "summary": "Read school office request queue",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Care"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "leave",
+                "message",
+                "meeting"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "responded",
+                "approved",
+                "declined"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal-office/care/{id}": {
+      "patch": {
+        "summary": "Respond to a family request",
+        "description": "School staff with portal.communicate.manage only. Does not book an external calendar or rewrite attendance.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Care"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "responded",
+                      "approved",
+                      "declined"
+                    ]
+                  },
+                  "staff_response": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "status",
+                  "staff_response"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/announcements": {
+      "get": {
+        "summary": "Read currently visible school announcements",
+        "description": "Verified linked family or appropriately delegated scoped staff. No external send.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Notice"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    },
+    "/api/v1/portal-office/announcement-options": {
+      "get": {
+        "summary": "List current section targeting options",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "minimum": 1
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "class_name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "class_name"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    },
+    "/api/v1/portal-office/announcements": {
+      "get": {
+        "summary": "Read school announcements",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Notice"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      },
+      "post": {
+        "summary": "Publish a scoped notice and queue one internal inbox event",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "201": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Notice"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  },
+                  "audience": {
+                    "type": "string",
+                    "enum": [
+                      "family",
+                      "staff",
+                      "all"
+                    ]
+                  },
+                  "section_id": {
+                    "oneOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "title",
+                  "body",
+                  "audience"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/notification-preferences": {
+      "get": {
+        "summary": "Get personal in-app preference and disabled external channel flags",
+        "description": "Verified linked family or appropriately delegated scoped staff. No external send.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Preferences"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Set personal in-app preference",
+        "description": "Verified linked family or appropriately delegated scoped staff. No external send.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Preferences"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "in_app": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "in_app"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal/notifications": {
+      "get": {
+        "summary": "Read the authorized in-app inbox",
+        "description": "Verified linked family or appropriately delegated scoped staff. No external send.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Inbox"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    },
+    "/api/v1/portal/notifications/{id}/read": {
+      "post": {
+        "summary": "Mark an authorized inbox entry as read",
+        "description": "Verified linked family or appropriately delegated scoped staff. No external send.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Inbox"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/portal-office/notification-templates": {
+      "get": {
+        "summary": "Read notification templates",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Template"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    },
+    "/api/v1/portal-office/notification-templates/announcement.published": {
+      "patch": {
+        "summary": "Update the template used for future events",
+        "description": "School staff with portal.communicate.manage only. Only {{title}} and {{body}} placeholders.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Template"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "heading": {
+                    "type": "string"
+                  },
+                  "body": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "heading",
+                  "body"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/portal-office/notification-events": {
+      "get": {
+        "summary": "Inspect bounded in-app event and attempt history",
+        "description": "School staff with portal.communicate.manage only.",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "private, no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Event"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required"
+          },
+          "403": {
+            "description": "Permission denied"
+          },
+          "404": {
+            "description": "Record not in the authorized scope"
+          },
+          "409": {
+            "description": "Current state conflict"
+          },
+          "419": {
+            "description": "CSRF mismatch"
+          },
+          "422": {
+            "description": "Invalid fields"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Child": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "admission_no": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "admission_no",
+          "name"
+        ]
+      },
+      "Identity": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "parent",
+              "student"
+            ]
+          },
+          "user_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "user_name": {
+            "type": "string"
+          },
+          "student_id": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "guardian_id": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject_name": {
+            "type": "string"
+          },
+          "verified_at": {
+            "type": "string"
+          },
+          "revoked_at": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "revoked"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "user_id",
+          "user_name",
+          "student_id",
+          "guardian_id",
+          "subject_name",
+          "verified_at",
+          "revoked_at",
+          "status"
+        ]
+      },
+      "IdentityOptions": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "parent",
+                    "student"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ]
+            }
+          },
+          "students": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Child"
+            }
+          },
+          "guardians": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            }
+          }
+        },
+        "required": [
+          "accounts",
+          "students",
+          "guardians"
+        ]
+      },
+      "Dashboard": {
+        "type": "object",
+        "properties": {
+          "student": {
+            "$ref": "#/components/schemas/Child"
+          },
+          "attendance": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              },
+              "to": {
+                "type": "string",
+                "format": "date"
+              },
+              "recorded": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "present": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "late": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "absent": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "leave": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "recorded",
+              "present",
+              "late",
+              "absent",
+              "leave"
+            ]
+          },
+          "fees": {
+            "type": "object",
+            "properties": {
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "PKR"
+                ]
+              },
+              "outstanding_paisa": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "invoices": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 1
+                    },
+                    "invoice_no": {
+                      "type": "string"
+                    },
+                    "month": {
+                      "type": "string"
+                    },
+                    "due_on": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "balance_paisa": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "invoice_no",
+                    "month",
+                    "due_on",
+                    "balance_paisa"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "currency",
+              "outstanding_paisa",
+              "invoices"
+            ]
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "exam_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string"
+                },
+                "percent_basis_points": {
+                  "oneOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "earned_hundredths": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "max_hundredths": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "outcome": {
+                  "type": "string"
+                },
+                "grade": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "revision": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "exam_id",
+                "name",
+                "percent_basis_points",
+                "earned_hundredths",
+                "max_hundredths",
+                "outcome",
+                "grade",
+                "revision"
+              ]
+            }
+          },
+          "timetable": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "starts_at": {
+                  "type": "string"
+                },
+                "ends_at": {
+                  "type": "string"
+                },
+                "teacher": {
+                  "type": "string"
+                },
+                "room": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "date",
+                "subject",
+                "starts_at",
+                "ends_at",
+                "teacher",
+                "room"
+              ]
+            }
+          }
+        },
+        "required": [
+          "student",
+          "attendance",
+          "fees",
+          "results",
+          "timetable"
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mime": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "mime"
+        ]
+      },
+      "Homework": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "instructions": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "closed"
+            ]
+          },
+          "due_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "published_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "subject_name": {
+            "type": "string"
+          },
+          "can_submit": {
+            "type": "boolean"
+          },
+          "academic_year_status": {
+            "type": "string"
+          },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          },
+          "work": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "received",
+                  "reviewed",
+                  "not_received"
+                ]
+              },
+              "received_on": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "late": {
+                "type": "boolean"
+              },
+              "score": {
+                "oneOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "feedback": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "online": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "size": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "submitted_at": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "size",
+                      "submitted_at"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "status",
+              "received_on",
+              "late",
+              "score",
+              "feedback",
+              "online"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "instructions",
+          "status",
+          "due_on",
+          "published_on",
+          "subject_name",
+          "can_submit",
+          "academic_year_status",
+          "attachments",
+          "work"
+        ]
+      },
+      "StaffSubmission": {
+        "type": "object",
+        "properties": {
+          "student_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "student_name": {
+            "type": "string"
+          },
+          "admission_no": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "submitted_at": {
+            "type": "string"
+          },
+          "received_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "late": {
+            "type": "boolean"
+          },
+          "score": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feedback": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignment_version": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "student_id",
+          "student_name",
+          "admission_no",
+          "filename",
+          "size",
+          "submitted_at",
+          "received_on",
+          "late",
+          "score",
+          "feedback",
+          "assignment_version"
+        ]
+      },
+      "Care": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "student_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "message",
+              "leave",
+              "meeting"
+            ]
+          },
+          "subject": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "starts_on": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ends_on": {
+            "oneOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "declined",
+              "responded"
+            ]
+          },
+          "staff_response": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "student_id",
+          "kind",
+          "subject",
+          "message",
+          "starts_on",
+          "ends_on",
+          "status",
+          "staff_response",
+          "version",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "Notice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "staff",
+              "family",
+              "all"
+            ]
+          },
+          "section_id": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "published_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "audience",
+          "section_id",
+          "published_at"
+        ]
+      },
+      "Inbox": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string"
+          },
+          "read_at": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "published_at",
+          "read_at"
+        ]
+      },
+      "Preferences": {
+        "type": "object",
+        "properties": {
+          "in_app": {
+            "type": "boolean"
+          },
+          "channels": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              },
+              "sms": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              },
+              "messaging": {
+                "type": "string",
+                "enum": [
+                  "disabled"
+                ]
+              }
+            },
+            "required": [
+              "email",
+              "sms",
+              "messaging"
+            ]
+          }
+        },
+        "required": [
+          "in_app",
+          "channels"
+        ]
+      },
+      "Template": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "announcement.published"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "in_app"
+            ]
+          },
+          "heading": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "channel",
+          "heading",
+          "body"
+        ]
+      },
+      "Event": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "type": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "blocked",
+              "failed"
+            ]
+          },
+          "attempts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "last_failure_code": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available_at": {
+            "type": "string"
+          },
+          "completed_at": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "event_id": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "sequence": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "status": {
+                  "type": "string"
+                },
+                "failure_code": {
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id",
+                "sequence",
+                "status",
+                "failure_code",
+                "created_at"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "status",
+          "attempts",
+          "last_failure_code",
+          "available_at",
+          "completed_at",
+          "history"
+        ]
+      }
+    }
+  }
+}

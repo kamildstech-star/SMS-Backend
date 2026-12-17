@@ -126,7 +126,7 @@ final class HomeworkFiles
         return $file;
     }
 
-    private function mime(UploadedFile $file): string
+    public function mime(UploadedFile $file): string
     {
         $bytes = file_get_contents($file->getPathname());
         $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($file->getPathname());

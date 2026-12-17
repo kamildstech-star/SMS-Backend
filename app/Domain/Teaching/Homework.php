@@ -127,9 +127,12 @@ final class Homework
 
         return DB::table('homework_receipts as hr')
             ->join('students as stu', fn ($j) => $j->on('stu.school_id', '=', 'hr.school_id')->on('stu.id', '=', 'hr.student_id'))
+            ->leftJoin('portal_homework_uploads as upload', fn ($j) => $j->on('upload.school_id', '=', 'hr.school_id')
+                ->on('upload.homework_id', '=', 'hr.homework_id')->on('upload.student_id', '=', 'hr.student_id'))
             ->where('hr.school_id', $actor->school_id)->where('hr.homework_id', $id)->orderBy('stu.name')->orderBy('stu.id')
-            ->get(['hr.student_id', 'stu.name as student_name', 'stu.admission_no', 'hr.received_on', 'hr.feedback', 'hr.score'])
+            ->get(['hr.student_id', 'stu.name as student_name', 'stu.admission_no', 'hr.received_on', 'hr.feedback', 'hr.score', 'upload.id as upload_id'])
             ->map(fn ($r) => StudentData::fields($r, ['student_id', 'student_name', 'admission_no', 'received_on', 'feedback']) + [
+                'source' => $r->received_on === null ? null : ($r->upload_id === null ? 'offline' : 'online'),
                 'status' => $r->received_on === null ? 'not_received' : ($r->score === null && $r->feedback === null ? 'received' : 'reviewed'),
                 'late' => $r->received_on !== null && $r->received_on > $row->due_on,
                 'score' => $r->score === null ? null : (int) $r->score,
@@ -149,6 +152,8 @@ final class Homework
             abort_if($row->status === 'draft', 409, 'Publish before recording offline submissions.');
             $receipt = StudentData::scoped('homework_receipts', $school->id)->where('homework_id', $id)->where('student_id', $student)->first();
             abort_if($receipt === null, 404, 'The pupil is not on the published roster.');
+            abort_if(StudentData::scoped('portal_homework_uploads', $school->id)->where('homework_id', $id)
+                ->where('student_id', $student)->exists(), 409, 'Review this online submission in the portal submissions panel.');
             abort_if($row->status === 'closed' && $receipt->received_on !== $d['received_on'], 409, 'Closed work accepts feedback on existing receipts only.');
             StudentData::require($d['received_on'] >= $row->published_on && $d['received_on'] <= TeachingAccess::today($school),
                 'received_on', 'Enter a receipt date between publication and today.');

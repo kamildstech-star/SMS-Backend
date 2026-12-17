@@ -2,6 +2,7 @@
 
 namespace App\Domain\Access;
 
+use App\Domain\Portal\PortalPermissions;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
@@ -36,6 +37,7 @@ final class AccessAdministration
             Gate::forUser($current)->authorize('create', User::class);
             $this->uniqueEmail($input['email']);
             $roles = $this->scopedRoles($school, $input['role_ids'] ?? []);
+            $this->requireSeparateFamilyRole($roles);
             $this->mayAssignRoles($current, $roles);
             $user = $school->users()->create(Arr::only($input, ['name', 'email', 'password', 'is_active']));
             $user->roles()->sync($roles->modelKeys());
@@ -57,6 +59,9 @@ final class AccessAdministration
             $afterRoles = array_key_exists('role_ids', $input)
                 ? $this->scopedRoles($school, $input['role_ids'])
                 : $beforeRoles;
+            if (array_key_exists('role_ids', $input)) {
+                $this->requireSeparateFamilyRole($afterRoles);
+            }
             $this->mayAssignRoles($current, $afterRoles);
             $rolesChanged = $beforeRoles->modelKeys() !== $afterRoles->modelKeys();
             $target->fill(Arr::only($input, ['name', 'email', 'password', 'is_active']));
@@ -127,6 +132,11 @@ final class AccessAdministration
                 if ($ids->count() !== count($input['permission_ids'])) {
                     throw ValidationException::withMessages(['permission_ids' => 'Choose permission IDs from the permission list.']);
                 }
+                $familyRole = $role->is_system && in_array($role->slug, PortalPermissions::FAMILY_ROLES, true);
+                abort_if($familyRole && $ids->values()->all() !== [PortalPermissions::VIEW], 409,
+                    'Parent and Student roles must have only the family-portal permission.');
+                abort_if(! $familyRole && $ids->contains(PortalPermissions::VIEW), 409,
+                    'Only the built-in Parent and Student roles have family-portal access.');
                 abort_if(! $current->isSchoolAdmin() && $ids->diff($current->permissionNames())->isNotEmpty(), 403,
                     'You cannot grant a permission that you do not hold.');
             }
@@ -169,6 +179,12 @@ final class AccessAdministration
         }
 
         return $roles;
+    }
+
+    private function requireSeparateFamilyRole(Collection $roles): void
+    {
+        $family = $roles->contains(fn (Role $r) => $r->is_system && in_array($r->slug, PortalPermissions::FAMILY_ROLES, true));
+        abort_if($family && $roles->count() !== 1, 409, 'A Parent or Student account cannot also hold another role.');
     }
 
     private function hasAdminRole(Collection $roles): bool

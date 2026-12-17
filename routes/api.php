@@ -47,6 +47,9 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
     require __DIR__.'/phase-six-exams.php';
     require __DIR__.'/phase-six-promotions.php';
     require __DIR__.'/phase-seven-teaching.php';
+    require __DIR__.'/phase-eight-identity.php';
+    require __DIR__.'/phase-eight-engagement.php';
+    require __DIR__.'/phase-eight-notifications.php';
 
     Route::prefix('academics')->group(function () {
         $resource = implode('|', array_column(AcademicResource::cases(), 'value'));

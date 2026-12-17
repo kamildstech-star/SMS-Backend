@@ -280,7 +280,9 @@ final class PhaseOneTest extends TestCase
             ->assertOk()->assertJsonPath('data.is_active', true);
         $this->postJson('/logout')->assertNoContent();
         $this->postJson('/login', ['email' => $email, 'password' => self::TEST_PASSWORD])->assertNoContent();
-        $grants = $isAdmin ? array_keys(AccessCatalog::CAPABILITIES) : [];
+        $grants = $isAdmin
+            ? array_values(array_diff(array_keys(AccessCatalog::CAPABILITIES), ['portal.view']))
+            : (in_array($slug, ['parent', 'student'], true) ? ['portal.view'] : []);
         sort($grants);
         $this->getJson('/api/v1/me')->assertOk()
             ->assertJsonPath('data.id', $id)

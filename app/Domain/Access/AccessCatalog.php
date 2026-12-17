@@ -6,6 +6,7 @@ use App\Domain\Academics\AcademicCatalog;
 use App\Domain\Assessments\AssessmentPermissions;
 use App\Domain\Attendance\AttendanceAccess;
 use App\Domain\Fees\FeeAccess;
+use App\Domain\Portal\PortalPermissions;
 use App\Domain\Students\StudentAccess;
 use App\Domain\Teaching\TeachingAccess;
 use App\Models\Permission;
@@ -35,6 +36,7 @@ final class AccessCatalog
         ...AttendanceAccess::CAPABILITIES,
         ...AssessmentPermissions::CAPABILITIES,
         ...TeachingAccess::PERMISSIONS,
+        ...PortalPermissions::CAPABILITIES,
     ];
 
     public static function initialize(): School
@@ -45,8 +47,14 @@ final class AccessCatalog
             $school->settings()->firstOrCreate([], ['timezone' => 'Asia/Karachi', 'currency' => 'PKR']);
 
             $now = [];
+            $familyGrant = null;
             foreach (self::CAPABILITIES as $name => $label) {
-                $now[] = Permission::query()->updateOrCreate(['name' => $name], ['label' => $label])->id;
+                $id = Permission::query()->updateOrCreate(['name' => $name], ['label' => $label])->id;
+                if ($name === PortalPermissions::VIEW) {
+                    $familyGrant = $id;
+                } else {
+                    $now[] = $id;
+                }
             }
 
             foreach ([
@@ -64,6 +72,8 @@ final class AccessCatalog
                 $role = $school->roles()->firstOrCreate(['slug' => $slug], ['name' => $name, 'is_system' => true]);
                 if ($slug === Role::ADMINISTRATOR) {
                     $role->permissions()->sync($now);
+                } elseif (in_array($slug, PortalPermissions::FAMILY_ROLES, true)) {
+                    $role->permissions()->syncWithoutDetaching([$familyGrant]);
                 }
             }
 

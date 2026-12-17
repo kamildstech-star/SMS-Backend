@@ -3,3 +3,5 @@
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('auth:clear-resets')->hourly();
+
+Schedule::command('portal:publish-in-app')->everyMinute()->withoutOverlapping();
