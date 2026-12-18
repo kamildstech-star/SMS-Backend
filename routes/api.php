@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\SettingsController;
 use App\Http\Controllers\Api\V1\UsersController;
 use App\Http\Middleware\PrivateAttendanceResponse;
 use App\Http\Middleware\PrivateFinanceResponse;
+use App\Http\Middleware\PrivateOperationsResponse;
 use App\Http\Middleware\RequireActiveSession;
 use Illuminate\Support\Facades\Route;
 
@@ -56,6 +57,13 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
         require __DIR__.'/phase-nine-payroll.php';
         require __DIR__.'/phase-nine-leave-policy.php';
         require __DIR__.'/phase-nine-payroll-ledger.php';
+    });
+
+    Route::middleware(PrivateOperationsResponse::class)->group(function (): void {
+        require __DIR__.'/phase-ten-library.php';
+        require __DIR__.'/phase-ten-transport.php';
+        require __DIR__.'/phase-ten-inventory.php';
+        require __DIR__.'/phase-ten-operations.php';
     });
 
     Route::prefix('academics')->group(function () {

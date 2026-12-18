@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Access\AccessCatalog;
 use App\Domain\Access\Sessions;
+use App\Domain\SchoolOperations\PhaseTenPermissions;
 use App\Models\Attachment;
 use App\Models\Permission;
 use App\Models\Role;
@@ -281,7 +282,7 @@ final class PhaseOneTest extends TestCase
         $this->postJson('/logout')->assertNoContent();
         $this->postJson('/login', ['email' => $email, 'password' => self::TEST_PASSWORD])->assertNoContent();
         $grants = $isAdmin
-            ? array_values(array_diff(array_keys(AccessCatalog::CAPABILITIES), ['portal.view']))
+            ? array_values(array_diff(array_keys(AccessCatalog::CAPABILITIES), ['portal.view', ...PhaseTenPermissions::EXPLICIT_ONLY]))
             : (in_array($slug, ['parent', 'student'], true) ? ['portal.view'] : []);
         sort($grants);
         $this->getJson('/api/v1/me')->assertOk()

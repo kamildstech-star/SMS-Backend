@@ -8,6 +8,7 @@ use App\Domain\Attendance\AttendanceAccess;
 use App\Domain\Fees\FeeAccess;
 use App\Domain\HumanResources\PhaseNinePermissions;
 use App\Domain\Portal\PortalPermissions;
+use App\Domain\SchoolOperations\PhaseTenPermissions;
 use App\Domain\Students\StudentAccess;
 use App\Domain\Teaching\TeachingAccess;
 use App\Models\Permission;
@@ -39,6 +40,7 @@ final class AccessCatalog
         ...TeachingAccess::PERMISSIONS,
         ...PortalPermissions::CAPABILITIES,
         ...PhaseNinePermissions::CAPABILITIES,
+        ...PhaseTenPermissions::CAPABILITIES,
     ];
 
     public static function initialize(): School
@@ -54,7 +56,7 @@ final class AccessCatalog
                 $id = Permission::query()->updateOrCreate(['name' => $name], ['label' => $label])->id;
                 if ($name === PortalPermissions::VIEW) {
                     $familyGrant = $id;
-                } else {
+                } elseif (! in_array($name, PhaseTenPermissions::EXPLICIT_ONLY, true)) {
                     $now[] = $id;
                 }
             }

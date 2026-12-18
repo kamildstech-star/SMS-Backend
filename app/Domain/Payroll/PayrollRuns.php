@@ -226,7 +226,7 @@ final class PayrollRuns
         abort_unless((int) $run->version === $data['expected_version'], 409, 'Payroll changed. Reload the record before recording payment.');
         StudentData::require($data['paid_on'] >= $run->finalized_on && $data['paid_on'] <= StudentData::today($school),
             'paid_on', 'Enter the actual local payment date on or after finalization and no later than today.');
-        StudentData::require(! PayrollLedger::externalReferenceUsed($school->id, $data['reference']),
+        StudentData::require(! PayrollLedger::referenceUnavailable($school->id, $data['reference']),
             'reference', 'This payment reference was already recorded for this school.');
         StudentData::insert('payroll_payment_records', $school->id, [
             'run_id' => $run->id, 'recorded_by' => $current->id, 'paid_on' => $data['paid_on'], 'reference' => $data['reference'],

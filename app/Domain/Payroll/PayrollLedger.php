@@ -3,6 +3,7 @@
 namespace App\Domain\Payroll;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\Operations\OperatingExpenses;
 use App\Domain\Students\StudentData;
 use App\Models\School;
 use App\Models\User;
@@ -58,6 +59,11 @@ final class PayrollLedger
         return false;
     }
 
+    public static function referenceUnavailable(int $school, string $reference): bool
+    {
+        return self::externalReferenceUsed($school, $reference) || OperatingExpenses::externalReferenceUsed($school, $reference);
+    }
+
     public function recordAdvance(User $actor, array $input): array
     {
         PayrollAccess::require($actor, self::ADVANCE_RECORD);
@@ -76,7 +82,7 @@ final class PayrollLedger
                 return ['data' => PayrollLedgerRead::advance($school->id, $prior), 'created' => false];
             }
             StudentData::require($data['disbursed_on'] <= StudentData::today($school), 'disbursed_on', 'Enter the actual disbursement date no later than today.');
-            StudentData::require(! self::externalReferenceUsed($school->id, $data['reference']), 'reference', 'This payroll voucher reference is already recorded.');
+            StudentData::require(! self::referenceUnavailable($school->id, $data['reference']), 'reference', 'This payroll voucher reference is already recorded.');
             $id = StudentData::insert('payroll_advances', $school->id, $data + [
                 'request_hash' => self::fingerprint($data), 'recorded_by' => $current->id,
             ]);
@@ -184,7 +190,7 @@ final class PayrollLedger
             abort_if($data['amount_paisa'] > $balance['outstanding_paisa'], 409, 'The payment exceeds the outstanding payroll balance.');
             StudentData::require($data['paid_on'] >= $run->finalized_on && $data['paid_on'] <= StudentData::today($school),
                 'paid_on', 'Enter the actual payment date on or after finalization and no later than today.');
-            StudentData::require(! self::externalReferenceUsed($school->id, $data['reference']), 'reference', 'This payroll voucher reference is already recorded.');
+            StudentData::require(! self::referenceUnavailable($school->id, $data['reference']), 'reference', 'This payroll voucher reference is already recorded.');
             self::belowRunLimit('payroll_settlements', $school->id, $runId);
             $id = StudentData::insert('payroll_settlements', $school->id, $fields + [
                 'request_hash' => self::fingerprint($fields), 'recorded_by' => $current->id,
