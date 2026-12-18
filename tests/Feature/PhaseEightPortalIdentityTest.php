@@ -190,6 +190,9 @@ final class PhaseEightPortalIdentityTest extends TestCase
         $preview = $this->postJson(self::API.'/fee-invoices/generate', $period + ['mode' => 'preview'])->assertOk()->json('data.preview_token');
         $this->postJson(self::API.'/fee-invoices/generate', $period + ['mode' => 'issue', 'preview_token' => $preview])->assertCreated();
 
+        DB::table('portal_alert_rollout')->where('id', 1)->update(['starts_at' => '2028-07-20 07:59:59']);
+        $absenceRecord = null;
+        $draftAbsence = null;
         foreach (['2028-06-15', '2028-07-17', '2028-07-18'] as $day) {
             $attendance = $this->postJson(self::API.'/attendance/sessions', ['year_id' => $year, 'section_id' => $section, 'date' => $day])->assertCreated()->json('data');
             $record = self::API.'/attendance/sessions/'.$attendance['session']['id'];
@@ -197,6 +200,11 @@ final class PhaseEightPortalIdentityTest extends TestCase
                 'records' => [['id' => $attendance['roster'][0]['id'], 'status' => $day === '2028-07-17' ? 'present' : 'absent']]])->assertOk()->json('data');
             if ($day !== '2028-07-18') {
                 $this->postJson($record.'/submit', ['expected_version' => $marked['session']['version']])->assertOk();
+                if ($day === '2028-06-15') {
+                    $absenceRecord = $attendance['roster'][0]['id'];
+                }
+            } else {
+                $draftAbsence = [$record, $marked['session']['version'], $attendance['roster'][0]['id']];
             }
         }
 
@@ -221,6 +229,10 @@ final class PhaseEightPortalIdentityTest extends TestCase
             ->assertJsonPath('data.attendance.recorded', 1)->assertJsonPath('data.attendance.present', 1)->assertJsonPath('data.attendance.absent', 0)
             ->assertJsonPath('data.fees.outstanding_paisa', 420000)->assertJsonPath('data.timetable.0.room', 'Fictional lab');
         $this->getJson($resultUrl)->assertNotFound();
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $feed = self::API.'/portal/notifications';
+        $absenceId = $this->getJson($feed)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.title', 'Attendance notice')->json('data.0.id');
         $this->sign($parent);
         $this->getJson(self::CHILDREN.'/'.$student)->assertOk()->assertJsonCount(0, 'data.results');
         $this->getJson($resultUrl)->assertNotFound();
@@ -256,6 +268,42 @@ final class PhaseEightPortalIdentityTest extends TestCase
             ->assertJsonPath('data.fees.invoices.0.issued_paisa', 420000)->assertJsonCount(0, 'data.fees.receipts');
         $invoice = $overview->json('data.fees.invoices.0.id');
 
+        $this->travelTo(CarbonImmutable::parse('2028-07-25T08:00:00Z'));
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $notices = $this->getJson($feed)->assertOk()->assertJsonCount(3, 'data')->json('data');
+        $this->assertEqualsCanonicalizing(['Attendance notice', 'Exam result published', 'Fee payment reminder'], array_column($notices, 'title'));
+        foreach ($notices as $notice) {
+            $this->assertStringContainsString('Fictional Academic:', $notice['body']);
+        }
+        $this->postJson($feed.'/'.$absenceId.'/read')->assertOk();
+        $this->sign($otherParent);
+        $this->getJson($feed)->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson($feed.'/'.$absenceId.'/read')->assertNotFound();
+
+        $this->sign($this->office);
+        $version = (int) DB::table('student_attendance_records')->where('id', $absenceRecord)->value('version');
+        $correction = $this->id('/attendance/records/'.$absenceRecord.'/amend', [
+            'expected_record_version' => $version, 'new_status' => 'present', 'reason' => 'Fictional correction',
+        ]);
+        [$draftPath, $draftVersion, $draftRecord] = $draftAbsence;
+        $this->postJson($draftPath.'/submit', ['expected_version' => $draftVersion])->assertOk();
+        $earlyVersion = (int) DB::table('student_attendance_records')->where('id', $draftRecord)->value('version');
+        $earlyCorrection = $this->id('/attendance/records/'.$draftRecord.'/amend', [
+            'expected_record_version' => $earlyVersion, 'new_status' => 'present', 'reason' => 'Fictional correction before delivery',
+        ]);
+        $this->sign($reviewer);
+        foreach ([$correction, $earlyCorrection] as $approvedCorrection) {
+            $this->postJson(self::API.'/attendance/amendments/'.$approvedCorrection.'/approve', ['expected_version' => 1])->assertOk();
+        }
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $this->assertSame(1, DB::table('portal_notification_events')->where('type', 'absence.recorded')->count());
+        $this->assertSame(1, DB::table('portal_notification_events')->where('type', 'absence.corrected')->count());
+        $this->sign($parent);
+        $updated = $this->getJson($feed)->assertOk()->assertJsonCount(3, 'data')->json('data');
+        $this->assertEqualsCanonicalizing(['Attendance updated', 'Exam result published', 'Fee payment reminder'], array_column($updated, 'title'));
+        $this->postJson($feed.'/'.$absenceId.'/read')->assertNotFound();
+
         $this->sign($this->office);
         $this->postJson(self::API.'/fees/shifts', ['opening_paisa' => 0])->assertCreated();
         foreach ([100000 => 320000, 320000 => 0] as $amount => $balance) {
@@ -282,6 +330,8 @@ final class PhaseEightPortalIdentityTest extends TestCase
                 $this->sign($parent);
             }
         }
+        $this->sign($parent);
+        $this->getJson($feed)->assertOk()->assertJsonCount(2, 'data');
         $this->sign($otherParent);
         $this->getJson(self::CHILDREN)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $other);
         $this->getJson(self::CHILDREN.'/'.$student)->assertNotFound();

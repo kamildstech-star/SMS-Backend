@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Access\AccessCatalog;
 use App\Domain\Access\Sessions;
+use App\Domain\Portal\PortalAcademicAlertSource;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\School;
@@ -96,7 +97,15 @@ final class PhaseSixExamsTest extends TestCase
         $this->postJson($url.'/approve', ['expected_version' => $exam['version']])->assertForbidden();
         $this->sign($this->reviewer);
         $exam = $this->postJson($url.'/approve', ['expected_version' => $exam['version']])->assertOk()->json('data');
+        $alertCutoff = now()->subSeconds(1)->toDateTimeString();
+        $this->assertSame([], iterator_to_array(PortalAcademicAlertSource::candidates($alertCutoff)));
         $exam = $this->postJson($url.'/publish', ['expected_version' => $exam['version']])->assertOk()->assertJsonPath('data.published_revision', 1)->json('data');
+        $firstResultAlert = iterator_to_array(PortalAcademicAlertSource::candidates($alertCutoff));
+        $this->assertCount(1, $firstResultAlert);
+        $firstResultAlert = $firstResultAlert[0];
+        $this->assertSame(PortalAcademicAlertSource::RESULT, $firstResultAlert['type']);
+        $this->assertSame($this->student, $firstResultAlert['student_id']);
+        $this->assertTrue(PortalAcademicAlertSource::visible((object) $firstResultAlert));
         $this->getJson($url.'/results')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('data.results.0.earned_hundredths', 33500)->assertJsonPath('data.results.0.max_hundredths', 40000)
             ->assertJsonPath('data.results.0.percentage_basis_points', 8375)->assertJsonPath('data.results.0.grade', 'A');
@@ -110,10 +119,16 @@ final class PhaseSixExamsTest extends TestCase
         $exam = $this->postJson($url.'/revise', ['expected_version' => $exam['version'], 'reason' => 'Fictional review correction'])->assertOk()->json('data');
         $exam = $this->sendMark($url, $exam, $subjects[0]['id'], 6800)->assertOk()->json('data');
         $this->getJson($url.'/results')->assertOk()->assertJsonPath('data.results.0.percentage_basis_points', 8375);
+        $this->assertSame([$firstResultAlert], iterator_to_array(PortalAcademicAlertSource::candidates($alertCutoff)));
         $exam = $this->postJson($url.'/submit', ['expected_version' => $exam['version']])->assertOk()->json('data');
         $this->sign($this->reviewer);
         $exam = $this->postJson($url.'/approve', ['expected_version' => $exam['version']])->assertOk()->json('data');
         $this->postJson($url.'/publish', ['expected_version' => $exam['version']])->assertOk()->assertJsonPath('data.published_revision', 2);
+        $updatedAlert = iterator_to_array(PortalAcademicAlertSource::candidates($alertCutoff));
+        $this->assertCount(1, $updatedAlert);
+        $this->assertNotSame($firstResultAlert['subject_id'], $updatedAlert[0]['subject_id']);
+        $this->assertFalse(PortalAcademicAlertSource::visible((object) $firstResultAlert));
+        $this->assertTrue(PortalAcademicAlertSource::visible((object) $updatedAlert[0]));
         $this->getJson($url.'/results')->assertOk()->assertJsonPath('data.results.0.percentage_basis_points', 8075);
         $this->getJson($url.'/results?revision=1')->assertOk()->assertJsonPath('data.results.0.percentage_basis_points', 8375);
         $this->assertDatabaseCount('exam_results', 2);

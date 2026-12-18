@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Domain\Access\AccessCatalog;
 use App\Domain\Access\Sessions;
+use App\Domain\Portal\PortalAcademicAlertSource;
 use App\Domain\Portal\PortalPermissions;
 use App\Models\Permission;
 use App\Models\Role;
@@ -144,6 +145,45 @@ final class PhaseEightEngagementTest extends TestCase
         $this->getJson($office)->assertOk()->assertJsonPath('data.completion.received', 1)->assertJsonPath('data.completion.reviewed', 1);
         $this->sign($this->parent);
         $this->getJson($portal)->assertOk()->assertJsonPath('data.0.work.score', 0);
+    }
+
+    public function test_homework_alert_sources_use_frozen_receipts_and_exclude_history_and_unrelated_pupils(): void
+    {
+        $this->sign($this->teacher);
+        $id = $this->id('/homework', ['year_id' => $this->year, 'section_id' => $this->section, 'class_subject_id' => $this->course,
+            'title' => 'Synthetic alert assignment', 'instructions' => 'Fictional worksheet.', 'due_on' => '2028-07-23']);
+        $path = '/api/v1/homework/'.$id;
+        $cutoff = now()->toDateTimeString();
+        $this->assertSame([], iterator_to_array(PortalAcademicAlertSource::candidates($cutoff)));
+        $this->travel(1)->seconds();
+        $this->postJson($path.'/publish', ['expected_version' => 1])->assertOk();
+
+        $rows = iterator_to_array(PortalAcademicAlertSource::candidates($cutoff));
+        $receipt = DB::table('homework_receipts')->where('homework_id', $id)->sole();
+        $this->assertSame([['school_id' => $this->school->id, 'type' => PortalAcademicAlertSource::HOMEWORK,
+            'subject_id' => (int) $receipt->id, 'student_id' => $this->child]], $rows);
+        $this->assertTrue(PortalAcademicAlertSource::visible((object) $rows[0]));
+        $this->assertFalse(PortalAcademicAlertSource::visible((object) array_replace($rows[0], ['student_id' => $this->otherChild])));
+        $this->assertFalse(PortalAcademicAlertSource::visible((object) array_replace($rows[0], ['school_id' => $this->school->id + 1])));
+        $this->assertSame([], iterator_to_array(PortalAcademicAlertSource::candidates(now()->toDateTimeString())));
+
+        DB::table('portal_alert_rollout')->where('id', 1)->update(['starts_at' => $cutoff]);
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $this->artisan('portal:publish-in-app')->assertSuccessful();
+        $this->assertSame([], iterator_to_array(PortalAcademicAlertSource::candidates($cutoff)));
+        $this->assertDatabaseCount('portal_notification_events', 1);
+        $this->assertDatabaseCount('portal_notification_attempts', 1);
+
+        $feed = '/api/v1/portal/notifications';
+        foreach ([$this->parent, $this->secondParent, $this->pupil] as $recipient) {
+            $this->sign($recipient);
+            $this->getJson($feed)->assertOk()->assertJsonCount(1, 'data')
+                ->assertJsonPath('data.0.title', 'Homework published');
+        }
+        $this->sign($this->outsider);
+        $this->getJson($feed)->assertOk()->assertJsonCount(0, 'data');
+        $this->sign($this->teacher);
+        $this->getJson($feed)->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_care_responses_and_notices_are_scoped_and_targeted(): void

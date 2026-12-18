@@ -40,8 +40,8 @@ approve a previous release gate, merge main, deploy, or start Phase 9.
    Event lists show metadata, not addresses, student files or message bodies.
    **Email, SMS and messaging providers are intentionally disabled.** There is
    no real channel setup, import of contact destinations, or outbound send.
-   Fee reminders, absence alerts, homework alerts and result-publication
-   alerts are not wired into the Phase 8 inbox.
+   The [in-app alerts continuation](phase-8-alerts.md) adds fee reminders, official
+   absence alerts, homework and published result alerts without outbound providers.
 
 ## Permissions and setup
 

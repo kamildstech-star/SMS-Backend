@@ -70,20 +70,33 @@ final class PortalNotifications
             return [];
         }
         $visible = collect($this->communication->announcements($user))->keyBy('id');
-        $rows = StudentData::scoped('portal_notification_events', $user->school_id)->where('type', self::TYPE)
-            ->where('status', 'ready')->whereIn('subject_id', $visible->keys())
+        $children = collect(PortalAccess::hasFamilyRole($user) ? PortalAccess::children($user) : [])->keyBy('id');
+        $rows = StudentData::scoped('portal_notification_events', $user->school_id)->where('status', 'ready')
+            ->where(fn ($q) => $q->where(fn ($a) => $a->where('type', self::TYPE)->whereNull('student_id')
+                ->whereIn('subject_id', $visible->keys()))
+                ->orWhere(fn ($a) => $a->where('type', '<>', self::TYPE)->whereIn('student_id', $children->keys())))
             ->when($id !== null, fn ($q) => $q->where('id', $id))
-            ->orderByDesc('id')->limit(100)->get();
+            ->lazyByIdDesc(100)->filter(fn ($row) => $row->type === self::TYPE || PortalAlertSources::visible($row))
+            ->take(100)->collect();
         $reads = StudentData::scoped('portal_notification_reads', $user->school_id)->where('user_id', $user->id)
             ->whereIn('event_id', $rows->pluck('id'))->pluck('created_at', 'event_id');
 
-        return $rows->map(function ($r) use ($visible, $reads) {
-            $a = $visible[$r->subject_id];
-            $tokens = ['{{title}}' => $a['title'], '{{body}}' => $a['body']];
+        return $rows->map(function ($r) use ($visible, $children, $reads) {
+            $a = $visible->get($r->subject_id);
+            if ($r->type === self::TYPE) {
+                $tokens = ['{{title}}' => $a['title'], '{{body}}' => $a['body']];
+                $title = strtr($r->heading_template, $tokens);
+                $body = strtr($r->body_template, $tokens);
+                $published = $a['published_at'];
+            } else {
+                $title = $r->heading_template;
+                $body = $children[$r->student_id]['name'].': '.$r->body_template;
+                $published = $r->completed_at;
+            }
 
-            return ['id' => (int) $r->id, 'title' => strtr($r->heading_template, $tokens),
-                'body' => strtr($r->body_template, $tokens), 'published_at' => $a['published_at'], 'read_at' => $reads[$r->id] ?? null];
-        })->all();
+            return ['id' => (int) $r->id, 'title' => $title, 'body' => $body,
+                'published_at' => $published, 'read_at' => $reads[$r->id] ?? null];
+        })->values()->all();
     }
 
     public function read(User $user, int $id): array
@@ -146,9 +159,11 @@ final class PortalNotifications
     /** Internal publication only. Attempts are recorded without payload or PII, and never contact a provider. */
     public function publishInApp(int $limit): int
     {
+        $limit = max(1, min(500, $limit));
+        PortalAlertSources::discover($limit);
         $ready = 0;
         $ids = DB::table('portal_notification_events')->where('status', 'pending')->where('available_at', '<=', now())
-            ->orderBy('id')->limit(max(1, min(500, $limit)))->pluck('id');
+            ->orderBy('id')->limit($limit)->pluck('id');
         foreach ($ids as $id) {
             try {
                 $ready += DB::transaction(function () use ($id): int {
@@ -156,7 +171,9 @@ final class PortalNotifications
                     if ($row === null || $row->status !== 'pending' || $row->available_at > now()->toDateTimeString()) {
                         return 0;
                     }
-                    $exists = StudentData::scoped('portal_announcements', $row->school_id)->where('id', $row->subject_id)->whereNotNull('published_at')->exists();
+                    $exists = $row->type === self::TYPE
+                        ? StudentData::scoped('portal_announcements', $row->school_id)->where('id', $row->subject_id)->whereNotNull('published_at')->exists()
+                        : PortalAlertSources::visible($row);
                     $this->attempt($row, $exists ? 'ready' : 'blocked', $exists ? null : 'source_unavailable');
 
                     return $exists ? 1 : 0;
