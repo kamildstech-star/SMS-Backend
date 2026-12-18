@@ -7,12 +7,16 @@ use App\Http\Controllers\Api\V1\FeeOptionsController;
 use App\Http\Controllers\Api\V1\ProfileController;
 use App\Http\Controllers\Api\V1\RolesController;
 use App\Http\Controllers\Api\V1\SettingsController;
+use App\Http\Controllers\Api\V1\StripeSandboxController;
 use App\Http\Controllers\Api\V1\UsersController;
 use App\Http\Middleware\PrivateAttendanceResponse;
 use App\Http\Middleware\PrivateFinanceResponse;
 use App\Http\Middleware\PrivateOperationsResponse;
 use App\Http\Middleware\RequireActiveSession;
 use Illuminate\Support\Facades\Route;
+
+// The Stripe sender does not have a school login; its raw request is signature-verified.
+Route::post('/v1/stripe-sandbox/webhook', [StripeSandboxController::class, 'webhook'])->middleware('throttle:180,1');
 
 // Sanctum's statefulApi middleware initializes the cookie session. Phase 1 accepts only the web session guard.
 Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throttle:sms-api'])->group(function () {
@@ -64,6 +68,7 @@ Route::prefix('v1')->middleware(['auth:web', RequireActiveSession::class, 'throt
         require __DIR__.'/phase-ten-transport.php';
         require __DIR__.'/phase-ten-inventory.php';
         require __DIR__.'/phase-ten-operations.php';
+        require __DIR__.'/phase-eleven-stripe-sandbox.php';
     });
 
     Route::prefix('academics')->group(function () {

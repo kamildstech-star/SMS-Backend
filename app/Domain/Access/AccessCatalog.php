@@ -41,6 +41,7 @@ final class AccessCatalog
         ...PortalPermissions::CAPABILITIES,
         ...PhaseNinePermissions::CAPABILITIES,
         ...PhaseTenPermissions::CAPABILITIES,
+        'stripe.testing.view' => 'View Stripe sandbox reconciliation',
     ];
 
     public static function initialize(): School
