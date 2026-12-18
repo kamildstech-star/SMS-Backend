@@ -46,7 +46,7 @@ final class PhaseTenOperationsTest extends TestCase
         $id = $this->postJson($categories, ['code' => 'BOOKS', 'name' => 'Fictional materials'])->assertCreated()->json('data.id');
         $this->postJson($categories, ['code' => 'books', 'name' => 'Duplicate'])->assertConflict();
         $payload = ['category_id' => $id, 'effective_on' => '2028-04-30', 'description' => 'Fictional shop supplies',
-            'amount_paisa' => 123456, 'reference' => 'proof-001', 'client_key' => (string) Str::uuid()];
+            'amount_paisa' => 123456, 'payment_method' => 'bank_transfer', 'reference' => 'proof-001', 'client_key' => (string) Str::uuid()];
         $expense = self::API.'/expenses';
         $this->postJson($expense, array_replace($payload, ['amount_paisa' => '123456']))->assertUnprocessable();
         $this->postJson($expense, array_replace($payload, ['effective_on' => '2028-05-11']))->assertUnprocessable();
@@ -97,7 +97,7 @@ final class PhaseTenOperationsTest extends TestCase
         $this->sign($maker);
         $category = $this->postJson(self::API.'/expense-categories', ['code' => 'OPS', 'name' => 'Supplies'])->assertCreated()->json('data.id');
         $ops = ['category_id' => $category, 'effective_on' => '2028-05-09', 'description' => 'Fictional invoice',
-            'amount_paisa' => 100, 'reference' => 'OPS-PROOF', 'client_key' => (string) Str::uuid()];
+            'amount_paisa' => 100, 'payment_method' => 'cash', 'reference' => 'OPS-PROOF', 'client_key' => (string) Str::uuid()];
         $this->postJson(self::API.'/expenses', $ops)->assertCreated();
         $payroll = '/api/v1/payroll';
         $advance = ['staff_id' => $staff, 'amount_paisa' => 500, 'disbursed_on' => '2028-04-20', 'reference' => 'ops-proof',
@@ -161,6 +161,75 @@ final class PhaseTenOperationsTest extends TestCase
         $this->sign($outside);
         $this->getJson($path)->assertNotFound();
         $this->postJson($path.'/status', ['expected_version' => 3, 'action' => 'resolve', 'reason' => 'Synthetic unrelated school'])->assertNotFound();
+    }
+
+    public function test_vendor_and_method_evidence_is_scoped_frozen_and_exact_in_reports(): void
+    {
+        $maker = $this->actor('audit-evidence-maker', [Ops::EXPENSES, Ops::RECORD]);
+        $reader = $this->actor('audit-evidence-reviewer', [Ops::EXPENSES, Ops::APPROVE]);
+        $foreignSchool = $this->otherSchool();
+        $vendor = Data::insert('inventory_vendors', $this->school->id, ['code' => 'AUDIT-V', 'name' => 'Fictional paper vendor', 'email' => 'vendor@example.test']);
+        $inactive = Data::insert('inventory_vendors', $this->school->id, ['code' => 'AUDIT-I', 'name' => 'Fictional inactive vendor', 'is_active' => false]);
+        $outside = Data::insert('inventory_vendors', $foreignSchool->id, ['code' => 'AUDIT-F', 'name' => 'Fictional outside vendor']);
+        $base = self::API.'/expenses';
+        $this->sign($maker);
+        $this->getJson(self::API.'/expense-vendors')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $vendor)->assertJsonMissingPath('data.0.email');
+        $category = $this->postJson(self::API.'/expense-categories', ['code' => 'AUDIT', 'name' => 'Fictional operating cost'])
+            ->assertCreated()->json('data.id');
+        $original = ['category_id' => $category, 'effective_on' => '2028-05-04', 'description' => 'Synthetic operating receipt',
+            'amount_paisa' => 12505, 'reference' => 'AUDIT-001', 'client_key' => (string) Str::uuid()];
+        $this->postJson($base, $original)->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->postJson($base, $original + ['payment_method' => 'crypto'])->assertUnprocessable()->assertJsonValidationErrors('payment_method');
+        $this->postJson($base, $original + ['payment_method' => 'card', 'vendor_id' => $outside])->assertNotFound();
+        $this->postJson($base, $original + ['payment_method' => 'card', 'vendor_id' => $inactive])->assertConflict();
+        $payload = $original + ['payment_method' => 'card', 'vendor_id' => $vendor];
+        $entry = $this->postJson($base, $payload)->assertCreated()
+            ->assertJsonPath('data.payment_method', 'card')->assertJsonPath('data.vendor_name', 'Fictional paper vendor')->json('data.id');
+        $this->postJson($base, array_replace($payload, ['payment_method' => 'cash']))->assertConflict();
+        DB::table('inventory_vendors')->where('id', $vendor)->update(['is_active' => false, 'name' => 'Fictional renamed vendor']);
+        $this->postJson($base, $payload)->assertOk()->assertJsonPath('data.vendor_name', 'Fictional paper vendor');
+
+        $this->sign($reader);
+        $this->getJson(self::API.'/expense-vendors')->assertForbidden();
+        $approve = ['decision' => 'approve', 'reason' => 'Independent fictional evidence check'];
+        $this->postJson($base.'/'.$entry.'/decision', $approve)->assertOk();
+        $report = self::API.'/expense-report?month=2028-05';
+        $this->getJson($report)->assertOk()->assertJsonPath('data.net_paisa', 12505)
+            ->assertJsonPath('data.payment_methods.0.payment_method', 'card')->assertJsonPath('data.payment_methods.0.net_paisa', 12505);
+        $this->sign($maker);
+        $reverse = $this->postJson($base.'/'.$entry.'/reverse', ['effective_on' => '2028-05-05', 'description' => 'Fictional ledger reversal',
+            'reference' => 'AUDIT-REV', 'client_key' => (string) Str::uuid()])
+            ->assertCreated()->assertJsonPath('data.payment_method', 'card')->assertJsonPath('data.vendor_code', 'AUDIT-V')
+            ->assertJsonPath('data.vendor_name', 'Fictional paper vendor')->json('data.id');
+        $this->sign($reader);
+        $this->postJson($base.'/'.$reverse.'/decision', $approve)->assertOk();
+        $this->getJson($report)->assertOk()->assertJsonPath('data.expenses_paisa', 12505)
+            ->assertJsonPath('data.reversals_paisa', 12505)->assertJsonPath('data.net_paisa', 0)
+            ->assertJsonPath('data.payment_methods.0.net_paisa', 0)->assertJsonPath('data.categories.0.net_paisa', 0);
+        $this->getJson($base.'?payment_method=card')->assertOk()->assertJsonCount(2, 'data');
+        $this->assertDatabaseCount('payroll_payment_records', 0);
+        $this->assertDatabaseCount('payroll_settlements', 0);
+        $this->assertDatabaseCount('fee_payments', 0);
+    }
+
+    public function test_legacy_expenses_remain_unclassified_and_old_request_replays_before_validation(): void
+    {
+        $maker = $this->actor('ops-legacy-maker', [Ops::EXPENSES, Ops::RECORD]);
+        $reviewer = $this->actor('ops-legacy-reviewer', [Ops::EXPENSES, Ops::APPROVE]);
+        $category = Data::insert('ops_expense_categories', $this->school->id, ['code' => 'LEG', 'name' => 'Fixture legacy category']);
+        $payload = ['category_id' => $category, 'effective_on' => '2028-05-03', 'description' => 'Existing fictional receipt',
+            'amount_paisa' => 97, 'reference' => 'OPS-LEGACY', 'client_key' => (string) Str::uuid()];
+        ksort($payload);
+        $legacy = Data::insert('ops_expense_entries', $this->school->id, $payload + ['kind' => 'expense',
+            'created_by' => $maker->id, 'status' => 'posted', 'reference_claim' => $payload['reference'], 'reviewed_by' => $reviewer->id,
+            'request_hash' => hash('sha256', json_encode([null, $payload], JSON_THROW_ON_ERROR))]);
+        $this->sign($maker);
+        $this->postJson(self::API.'/expenses', $payload)->assertOk()->assertJsonPath('data.id', $legacy)
+            ->assertJsonPath('data.payment_method', null)->assertJsonPath('data.vendor_id', null);
+        $this->getJson(self::API.'/expenses?payment_method=legacy_unknown')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson(self::API.'/expense-report?month=2028-05')->assertOk()->assertJsonPath('data.payment_methods.0.payment_method', null)
+            ->assertJsonPath('data.payment_methods.0.net_paisa', 97);
     }
 
     private function actor(string $code, array $permissions, ?School $school = null): User

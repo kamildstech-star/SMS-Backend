@@ -45,7 +45,13 @@ A later policy change never rewrites a previous loan's term or assessed fine.
 Transport reconciliation compares an issued fee period and the chosen fee head
 with eligible transport allocations at that period's cutoff. It reports missing,
 extra, duplicate or mismatched charges; it never changes a fee structure or issued
-invoice. Automated transport billing and proration require a separate school policy.
+invoice by itself. A separate, authorized finance action can opt in per billing batch:
+select the dedicated active transport fee head in Monthly billing, preview and confirm
+the one-line replacement from effective allocations at cutoff. Students without a
+billable allocation do not get that line; the selected head is removed from their plan
+for this batch. Rates for multiple eligible directions are summed. Do not select this
+option for a school using a bundled or prorated rule; the default billing path is
+unchanged. Existing periods retain their original selection and financial records.
 
 ## Acceptance checks
 

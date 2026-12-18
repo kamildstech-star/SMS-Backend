@@ -8,6 +8,7 @@ Route::prefix('operations')->controller(SchoolOperationsController::class)->grou
     Route::post('/expense-categories', 'createCategory');
     Route::patch('/expense-categories/{id}', 'updateCategory')->whereNumber('id');
     Route::get('/expenses', 'expenses');
+    Route::get('/expense-vendors', 'expenseVendors');
     Route::get('/expense-report', 'report');
     Route::post('/expenses', 'submitExpense');
     Route::post('/expenses/{id}/reverse', 'submitReversal')->whereNumber('id');

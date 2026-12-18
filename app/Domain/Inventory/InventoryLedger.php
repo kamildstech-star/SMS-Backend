@@ -7,6 +7,7 @@ use App\Domain\Students\StudentData;
 use App\Models\School;
 use App\Models\User;
 use App\Support\Audit;
+use Illuminate\Support\Facades\DB;
 
 final class InventoryLedger
 {
@@ -23,10 +24,15 @@ final class InventoryLedger
                 ->on('vendor.id', '=', "{$table}.vendor_id"))
             ->join('users as operator', fn ($j) => $j->on('operator.school_id', '=', "{$table}.school_id")
                 ->on('operator.id', '=', "{$table}.actor_id"))
-            ->orderByDesc("{$table}.id")->select("{$table}.*", 'vendor.name as vendor_name', 'operator.name as actor_name');
+            ->orderByDesc("{$table}.id")->select("{$table}.*", 'vendor.name as vendor_name', 'operator.name as actor_name')
+            ->selectSub(DB::table($table.' as reversal')->select('reversal.id')
+                ->whereColumn('reversal.school_id', "{$table}.school_id")->whereColumn('reversal.item_id', "{$table}.item_id")
+                ->whereColumn('reversal.reversal_of_id', "{$table}.id")->limit(1), 'reversed_by_id');
 
-        return ['stock' => InventoryAccess::balance($actor->school_id, $item)]
-            + StudentData::page($query, $filter, fn ($rows) => array_map(self::movement(...), $rows));
+        StudentData::search($query, ["{$table}.kind", "{$table}.reason", 'vendor.name', 'operator.name'], $filter['q'] ?? null);
+
+        return DB::transaction(fn () => ['stock' => InventoryAccess::balance($actor->school_id, $item)]
+            + StudentData::page($query, $filter, fn ($rows) => array_map(self::movement(...), $rows)));
     }
 
     public function move(User $actor, int $item, array $input): array
@@ -97,12 +103,14 @@ final class InventoryLedger
         StudentData::find(InventoryAccess::ASSETS, $actor->school_id, $asset);
         $filter = StudentData::validate($input, InventoryAccess::paging());
         $table = InventoryAccess::HISTORY;
-        $query = StudentData::scoped($table, $actor->school_id)->where('asset_id', $asset)
+        $query = StudentData::scoped($table, $actor->school_id)->where("{$table}.asset_id", $asset)
             ->leftJoin('staff as previous', fn ($j) => $j->on('previous.school_id', '=', "{$table}.school_id")->on('previous.id', '=', "{$table}.from_staff_id"))
             ->leftJoin('staff as holder', fn ($j) => $j->on('holder.school_id', '=', "{$table}.school_id")->on('holder.id', '=', "{$table}.to_staff_id"))
             ->join('users as operator', fn ($j) => $j->on('operator.school_id', '=', "{$table}.school_id")
                 ->on('operator.id', '=', "{$table}.actor_id"))
             ->orderByDesc("{$table}.id")->select("{$table}.*", 'previous.name as from_staff_name', 'holder.name as to_staff_name', 'operator.name as actor_name');
+
+        StudentData::search($query, ["{$table}.action", "{$table}.reason", 'previous.name', 'holder.name', 'operator.name'], $filter['q'] ?? null);
 
         return StudentData::page($query, $filter, fn ($rows) => array_map(self::event(...), $rows));
     }
@@ -111,7 +119,7 @@ final class InventoryLedger
     {
         InventoryAccess::check($actor, true);
         $payload = StudentData::validate($input, [
-            'action' => ['required', 'in:assign,release,maintenance,make_available,retire'],
+            'action' => ['required', 'in:assign,release,maintenance,make_available,retire,damage'],
             'staff_id' => ['sometimes', 'integer', 'min:1'], 'reason' => ['required', 'string', 'max:500'],
             'expected_version' => ['required', 'integer', 'min:1'], 'request_key' => InventoryAccess::uuid(),
         ]);
@@ -141,17 +149,20 @@ final class InventoryLedger
                 'maintenance' => ['maintenance', ['available']],
                 'make_available' => ['available', ['maintenance']],
                 'retire' => ['retired', ['available', 'maintenance']],
+                'damage' => [$row->status, ['available', 'assigned', 'maintenance']],
             };
             abort_unless(in_array($row->status, $allowed, true), 409, 'This action is not valid for the current asset status.');
             if ($staff !== null) {
                 $holder = StudentData::find('staff', $school->id, $staff);
                 StudentData::require((bool) $holder->is_active, 'staff_id', 'Choose an active holder.');
             }
+            // Recording an observation must not silently release custody or move the asset.
+            $holderId = $action === 'damage' ? $row->staff_id : $staff;
             $id = StudentData::insert(InventoryAccess::HISTORY, $school->id, ['asset_id' => $asset, 'action' => $action, 'from_status' => $row->status,
-                'to_status' => $target, 'from_staff_id' => $row->staff_id, 'to_staff_id' => $staff, 'reason' => $reason,
+                'to_status' => $target, 'from_staff_id' => $row->staff_id, 'to_staff_id' => $holderId, 'reason' => $reason,
                 'asset_version' => $version + 1, 'recorded_on' => StudentData::today($school), 'request_key' => $key,
                 'fingerprint' => $hash, 'actor_id' => $current->id]);
-            StudentData::update(InventoryAccess::ASSETS, $school->id, $asset, ['status' => $target, 'staff_id' => $staff, 'version' => $version + 1]);
+            StudentData::update(InventoryAccess::ASSETS, $school->id, $asset, ['status' => $target, 'staff_id' => $holderId, 'version' => $version + 1]);
             Audit::record($school->id, $current->id, 'inventory.asset.'.$action, InventoryAccess::ASSETS, $asset,
                 ['event_id' => $id, 'status' => $target]);
 
@@ -167,7 +178,7 @@ final class InventoryLedger
 
     private static function movement(object $row): array
     {
-        return StudentData::fields($row, ['id', 'item_id', 'kind', 'reversal_of_id', 'vendor_id', 'vendor_name', 'reason', 'actor_id', 'actor_name', 'recorded_on'])
+        return StudentData::fields($row, ['id', 'item_id', 'kind', 'reversal_of_id', 'reversed_by_id', 'vendor_id', 'vendor_name', 'reason', 'actor_id', 'actor_name', 'recorded_on'])
             + ['delta' => (int) $row->delta];
     }
 

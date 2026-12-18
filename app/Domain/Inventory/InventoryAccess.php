@@ -14,6 +14,8 @@ final class InventoryAccess
 
     public const VENDORS = 'inventory_vendors';
 
+    public const CATEGORIES = 'inventory_categories';
+
     public const ITEMS = 'inventory_items';
 
     public const STOCK = 'inventory_stock_movements';

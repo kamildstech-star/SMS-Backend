@@ -49,6 +49,16 @@ final class LibraryController
 
     public function finish(Request $request, int $id): JsonResponse
     {
-        return response()->json(['data' => $this->desk->finish($request->user(), $id)]);
+        return response()->json(['data' => $this->desk->finish($request->user(), $id, $request->all())]);
+    }
+
+    public function incident(Request $request, int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->desk->incident($request->user(), $id, $request->all())]);
+    }
+
+    public function restoreCopy(Request $request, int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->desk->restoreCopy($request->user(), $id, $request->all())]);
     }
 }

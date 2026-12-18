@@ -64,8 +64,8 @@ final class TransportCatalog
                 if ($previous !== null) {
                     $runKey = ['vehicles' => 'vehicle_id', 'drivers' => 'driver_id', 'routes' => 'route_id'][$kind];
                     $runs = StudentData::scoped('transport_route_runs', $scope)->where($runKey, $id);
-                    $latest = (clone $runs)->max('ends_on');
-                    if ($latest !== null) {
+                    $latest = (clone $runs)->whereColumn('ends_on', '>', 'starts_on')->max('ends_on');
+                    if ($runs->exists()) {
                         // Identity, ordering and names are frozen for historical passenger rosters.
                         $mutable = match ($kind) {
                             'vehicles' => ['is_active', 'safety_valid_until'],
@@ -77,10 +77,10 @@ final class TransportCatalog
                                 'A previous run references this record. Create a new record to change its historical details.');
                         }
                         if (array_key_exists('is_active', $body) && ! $body['is_active']) {
-                            abort_if($latest > StudentData::today($school), 409, 'End active and future runs before retiring this record.');
+                            abort_if($latest !== null && $latest > StudentData::today($school), 409, 'End active and future runs before retiring this record.');
                         }
                         $dateKey = ['drivers' => 'license_valid_until', 'vehicles' => 'safety_valid_until'][$kind] ?? null;
-                        if ($dateKey !== null && isset($body[$dateKey])) {
+                        if ($dateKey !== null && $latest !== null && isset($body[$dateKey])) {
                             $requiredThrough = CarbonImmutable::parse($latest, 'UTC')->subDay()->toDateString();
                             StudentData::require($body[$dateKey] >= $requiredThrough, $dateKey, 'The renewal must cover every assigned service day.');
                         }

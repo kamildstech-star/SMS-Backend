@@ -4,6 +4,8 @@ namespace App\Domain\Fees;
 
 use App\Domain\Access\AccessAdministration;
 use App\Domain\Students\StudentData;
+use App\Domain\Transport\TransportAccess;
+use App\Domain\Transport\TransportSchedule;
 use App\Models\School;
 use App\Models\User;
 use App\Support\Audit;
@@ -59,17 +61,25 @@ final class MonthlyFees
         $data = StudentData::validate($input, [
             'year_id' => StudentData::id(), 'month' => ['required', 'string', 'date_format:Y-m'],
             'cutoff_on' => StudentData::date(), 'due_on' => StudentData::date(), 'mode' => ['required', 'in:preview,issue'],
+            'transport_fee_head_id' => ['sometimes', ...StudentData::id()],
             'preview_token' => ['nullable', 'string', 'regex:/\A[0-9a-f]{64}\z/D'],
         ]);
 
         return $this->access->write($actor, function (School $school, User $current) use ($data) {
             FeeBillingData::authorize($current, 'fees.generate');
+            $transportHeadId = isset($data['transport_fee_head_id']) ? (int) $data['transport_fee_head_id'] : null;
+            if ($transportHeadId !== null) {
+                TransportAccess::require($current);
+                abort_unless($current->allows('transport.reconcile'), 403, 'Transport finance reconciliation permission is required.');
+            }
             $year = FeeBillingData::year($school, $data['year_id']);
             $period = StudentData::scoped('fee_periods', $school->id)->where('year_id', $year->id)
                 ->where('month', $data['month'])->first();
             if ($period !== null) {
                 abort_unless($period->cutoff_on === $data['cutoff_on'] && $period->due_on === $data['due_on'], 409,
                     'This month was already issued with a different cutoff or due date.');
+                abort_unless(($period->transport_fee_head_id === null ? null : (int) $period->transport_fee_head_id) === $transportHeadId,
+                    409, 'This month was already issued with a different transport billing selection. View the issued invoices instead.');
                 $issued = StudentData::scoped('fee_invoices', $school->id)->where('period_id', $period->id)->orderBy('id')
                     ->get(['id', 'issued_paisa']);
                 $count = $issued->count();
@@ -85,14 +95,35 @@ final class MonthlyFees
             StudentData::require($data['cutoff_on'] <= StudentData::today($school), 'cutoff_on', 'The cutoff has not arrived in this school’s timezone.');
             StudentData::require($data['due_on'] >= $data['cutoff_on'], 'due_on', 'The due date cannot be before the cutoff.');
 
-            [$rosterCount, $quotes, $missing] = $this->quote($school->id, $year->id, $data['cutoff_on'], $data['month']);
+            $head = $transportHeadId === null ? null : StudentData::find('fee_heads', $school->id, $transportHeadId);
+            if ($head !== null) {
+                StudentData::require((bool) $head->is_active, 'transport_fee_head_id', 'Choose an active transport fee head.');
+            }
+            [$rosterCount, $quotes, $missing] = $this->quote($school->id, $year->id, $data['cutoff_on'], $data['month'], $head);
             $total = array_sum(array_column($quotes, 'issued_paisa'));
-            $token = hash_hmac('sha256', json_encode([
-                $school->id, $school->name, $current->id, $year->id, $data['month'], $data['cutoff_on'], $data['due_on'], $quotes,
-            ], JSON_THROW_ON_ERROR), (string) config('app.key'));
+            $tokenParts = [$school->id, $school->name, $current->id, $year->id, $data['month'], $data['cutoff_on'], $data['due_on'], $quotes];
+            if ($head !== null) {
+                $tokenParts[] = ['transport_fee_head_id' => $transportHeadId];
+            }
+            $token = hash_hmac('sha256', json_encode($tokenParts, JSON_THROW_ON_ERROR), (string) config('app.key'));
+            $billing = [];
+            if ($head !== null) {
+                $amount = 0;
+                $count = 0;
+                foreach ($quotes as $quote) {
+                    foreach ($quote['items'] as $item) {
+                        if ($item['fee_head_id'] === $transportHeadId) {
+                            $amount += $item['amount_paisa'];
+                            $count++;
+                        }
+                    }
+                }
+                $billing = ['transport' => ['fee_head_id' => $transportHeadId, 'fee_head' => $head->name,
+                    'charged_invoice_count' => $count, 'total_paisa' => $amount]];
+            }
 
             if ($data['mode'] === 'preview') {
-                return $this->result($rosterCount, 0, $missing, $total, [], token: $missing === [] && $rosterCount > 0 ? $token : null);
+                return $this->result($rosterCount, 0, $missing, $total, [], token: $missing === [] && $rosterCount > 0 ? $token : null) + $billing;
             }
 
             StudentData::require($missing === [], 'year_id', 'Every eligible class offering needs a fee plan before this month can be issued.');
@@ -102,7 +133,7 @@ final class MonthlyFees
 
             $periodId = StudentData::insert('fee_periods', $school->id, [
                 'year_id' => $year->id, 'month' => $data['month'], 'cutoff_on' => $data['cutoff_on'], 'due_on' => $data['due_on'],
-                'created_by' => $current->id,
+                'created_by' => $current->id, 'transport_fee_head_id' => $transportHeadId,
             ]);
             $ids = [];
             $lines = [];
@@ -131,7 +162,7 @@ final class MonthlyFees
                 'year_id' => $year->id, 'month' => $data['month'], 'invoice_count' => count($ids),
             ]);
 
-            return $this->result($rosterCount, 0, [], $total, $ids, period: $periodId);
+            return $this->result($rosterCount, 0, [], $total, $ids, period: $periodId) + $billing;
         });
     }
 
@@ -166,7 +197,7 @@ final class MonthlyFees
         });
     }
 
-    private function quote(int $schoolId, int $yearId, string $cutoff, string $month): array
+    private function quote(int $schoolId, int $yearId, string $cutoff, string $month, ?object $transportHead): array
     {
         $roster = StudentData::scoped('enrollment_placements', $schoolId)->where('enrollment_placements.year_id', $yearId)
             ->where('enrollment_placements.starts_on', '<=', $cutoff)
@@ -214,6 +245,11 @@ final class MonthlyFees
             ->orderBy('position')->get(['fee_structure_id', 'fee_head_id', 'label', 'amount_paisa'])
             ->groupBy('fee_structure_id');
 
+        $fares = $transportHead === null ? collect() : TransportSchedule::effective(TransportSchedule::seatQuery($schoolId), $cutoff)
+            ->where('seat.year_id', $yearId)->whereIn('seat.enrollment_id', $enrollmentIds)
+            ->groupBy('seat.enrollment_id')->selectRaw('seat.enrollment_id, SUM(seat.monthly_fee_paisa) AS amount')
+            ->pluck('amount', 'seat.enrollment_id');
+
         $quoted = [];
         $missing = [];
         foreach ($roster as $index => $placement) {
@@ -227,6 +263,14 @@ final class MonthlyFees
                 continue;
             }
 
+            if ($transportHead !== null) {
+                $headId = (int) $transportHead->id;
+                $lines = array_values(array_filter($lines, fn (array $line): bool => $line['fee_head_id'] !== $headId));
+                $fare = (int) ($fares[$placement->enrollment_id] ?? 0);
+                if ($fare > 0) {
+                    $lines[] = ['fee_head_id' => $headId, 'label' => $transportHead->name, 'amount_paisa' => $fare];
+                }
+            }
             $base = array_sum(array_column($lines, 'amount_paisa'));
             $concession = $concessions->get($placement->enrollment_id);
             $discount = $concession !== null && ($concession->ends_on === null || $cutoff < $concession->ends_on) ? (int) $concession->amount_paisa : 0;

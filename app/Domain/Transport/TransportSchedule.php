@@ -20,7 +20,8 @@ final class TransportSchedule
     private const SEAT = 'student_transport_assignments';
 
     private const RUN_FIELDS = ['id', 'route_id', 'vehicle_id', 'driver_id', 'code', 'starts_on', 'ends_on', 'starts_at',
-        'ends_at', 'seat_capacity', 'monthly_fee_paisa', 'version', 'route_name', 'direction', 'vehicle_name', 'driver_name'];
+        'ends_at', 'seat_capacity', 'monthly_fee_paisa', 'version', 'route_name', 'direction', 'vehicle_name', 'driver_name',
+        'driver_staff_inactive'];
 
     private const SEAT_FIELDS = ['id', 'student_id', 'year_id', 'enrollment_id', 'route_id', 'run_id', 'pickup_stop_id', 'dropoff_stop_id',
         'direction', 'starts_on', 'ends_on', 'monthly_fee_paisa', 'version', 'student_name', 'admission_no', 'route_name', 'run_code',
@@ -42,10 +43,12 @@ final class TransportSchedule
             ->join('transport_routes as route', fn (JoinClause $j) => self::scopedJoin($j, 'run', 'route', 'route_id'))
             ->join('transport_vehicles as vehicle', fn (JoinClause $j) => self::scopedJoin($j, 'run', 'vehicle', 'vehicle_id'))
             ->join('transport_drivers as driver', fn (JoinClause $j) => self::scopedJoin($j, 'run', 'driver', 'driver_id'))
+            ->leftJoin('staff as linked_driver', fn (JoinClause $j) => self::scopedJoin($j, 'driver', 'linked_driver', 'staff_id'))
             ->when(isset($filter['route_id']), fn (Builder $q) => $q->where('run.route_id', $filter['route_id']))
             ->when(isset($filter['on']), fn (Builder $q) => $q->where('run.starts_on', '<=', $filter['on'])->where('run.ends_on', '>', $filter['on']))
             ->orderByDesc('run.starts_on')->orderByDesc('run.id')
-            ->select('run.*', 'route.name as route_name', 'route.direction', 'vehicle.name as vehicle_name', 'driver.name as driver_name');
+            ->select('run.*', 'route.name as route_name', 'route.direction', 'vehicle.name as vehicle_name', 'driver.name as driver_name')
+            ->selectRaw('CASE WHEN linked_driver.id IS NOT NULL AND linked_driver.is_active = 0 THEN 1 ELSE 0 END AS driver_staff_inactive');
         StudentData::search($query, ['run.code', 'route.name', 'vehicle.registration_no', 'driver.name'], $filter['q'] ?? null);
 
         return StudentData::page($query, $filter, fn (array $rows) => array_map(fn (object $row) => self::project($row, self::RUN_FIELDS), $rows));
@@ -139,6 +142,11 @@ final class TransportSchedule
             self::newInterval($school, $data);
             $run = StudentData::find(self::RUN, $scope, $data['run_id']);
             $route = StudentData::find('transport_routes', $scope, $run->route_id);
+            $driver = StudentData::find('transport_drivers', $scope, $run->driver_id);
+            if ($driver->staff_id !== null) {
+                $staff = StudentData::find('staff', $scope, $driver->staff_id);
+                StudentData::require((bool) $staff->is_active, 'run_id', 'This run’s linked driver is inactive. Arrange replacement service before allocating a seat.');
+            }
             $enrollment = StudentData::find('enrollments', $scope, $data['enrollment_id']);
             $year = StudentData::find('academic_years', $scope, $enrollment->year_id);
             $student = StudentData::find('students', $scope, $enrollment->student_id);
@@ -187,8 +195,16 @@ final class TransportSchedule
             StudentData::require($data['ends_on'] >= max(StudentData::today($school), $old->starts_on) && $data['ends_on'] < $old->ends_on,
                 'ends_on', 'Choose a current or future first day off service, earlier than the existing end.');
             if ($run) {
-                abort_if(StudentData::scoped(self::SEAT, $scope)->where('run_id', $id)->where('ends_on', '>', $data['ends_on'])
-                    ->whereColumn('ends_on', '>', 'starts_on')->exists(), 409, 'End the affected student allocations before shortening this run.');
+                // Withdrawal/graduation may have already ended a nominally longer allocation.
+                // Preserve that allocation's original service window as historical evidence.
+                $after = $data['ends_on'];
+                $affected = self::seatQuery($scope)->where('seat.run_id', $id)->where('seat.ends_on', '>', $after)
+                    ->whereColumn('seat.ends_on', '>', 'seat.starts_on')
+                    ->where(fn (Builder $q) => $q->whereNull('enrollment.ends_on')
+                        ->orWhere(fn (Builder $q) => $q->where('enrollment.ends_on', '>', $after)
+                            ->whereColumn('enrollment.ends_on', '>', 'seat.starts_on')))
+                    ->exists();
+                abort_if($affected, 409, 'End the affected student allocations before shortening this run.');
             }
             StudentData::update($table, $scope, $id, [
                 'ends_on' => $data['ends_on'], 'version' => $data['expected_version'] + 1, 'closed_by' => $current->id, 'close_reason' => $data['reason'],
@@ -230,7 +246,13 @@ final class TransportSchedule
         return $q->where('seat.starts_on', '<=', $date)->where('seat.ends_on', '>', $date)
             ->where('enrollment.starts_on', '<=', $date)
             ->where(fn (Builder $q) => $q->whereNull('enrollment.ends_on')->orWhere('enrollment.ends_on', '>', $date))
-            ->whereExists(fn (Builder $q) => self::placedOn($q, 'seat', 'enrollment_id', $date));
+            ->whereExists(fn (Builder $q) => self::placedOn($q, 'seat', 'enrollment_id', $date))
+            ->whereExists(fn (Builder $q) => $q->selectRaw('1')->from('transport_route_runs as effective_run')
+                ->whereColumn('effective_run.school_id', 'seat.school_id')->whereColumn('effective_run.id', 'seat.run_id')
+                ->where('effective_run.starts_on', '<=', $date)->where('effective_run.ends_on', '>', $date))
+            ->whereExists(fn (Builder $q) => $q->selectRaw('1')->from('academic_years as effective_year')
+                ->whereColumn('effective_year.school_id', 'seat.school_id')->whereColumn('effective_year.id', 'seat.year_id')
+                ->where('effective_year.starts_on', '<=', $date)->where('effective_year.ends_on', '>', $date));
     }
 
     public static function placedOn(Builder $q, string $table, string $column, string $date): Builder
@@ -287,6 +309,9 @@ final class TransportSchedule
     private static function project(object $row, array $fields): array
     {
         $data = StudentData::fields($row, $fields);
+        if (isset($data['driver_staff_inactive'])) {
+            $data['driver_staff_inactive'] = (bool) $data['driver_staff_inactive'];
+        }
         foreach (['seat_capacity', 'monthly_fee_paisa'] as $key) {
             if (isset($data[$key])) {
                 $data[$key] = (int) $data[$key];

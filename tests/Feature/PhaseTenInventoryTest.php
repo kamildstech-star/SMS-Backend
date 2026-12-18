@@ -125,6 +125,82 @@ final class PhaseTenInventoryTest extends TestCase
         }
     }
 
+    public function test_category_scoping_stock_report_and_filtered_reversal_history(): void
+    {
+        $this->sign($this->operator);
+        $category = $this->postJson(self::ROOT.'/categories', ['code' => 'TEST-SCI', 'name' => 'Fictional science'])
+            ->assertCreated()->json('data.id');
+        $this->postJson(self::ROOT.'/categories', ['code' => 'test-sci', 'name' => 'Fictional duplicate'])
+            ->assertUnprocessable()->assertJsonValidationErrors('code');
+        $this->getJson(self::ROOT.'/categories?status=active&q=science')->assertOk()->assertJsonPath('meta.total', 1);
+        $fixtures = [];
+        foreach ([['LOW', 2, 4, 'Box'], ['OUT', 0, 3, 'Pack'], ['ADEQUATE', 8, 4, 'Piece']] as [$code, $initial, $reorder, $unit]) {
+            $item = $this->postJson(self::ROOT.'/items', ['code' => $code, 'name' => 'Fictional '.$code, 'unit' => $unit,
+                'category_id' => $category, 'reorder_level' => $reorder])->assertCreated()
+                ->assertJsonPath('data.category_name', 'Fictional science')->json('data.id');
+            $fixtures[$code] = $item;
+            if ($initial > 0) {
+                $this->postJson(self::ROOT."/items/{$item}/movements", ['kind' => 'receipt', 'quantity' => $initial,
+                    'reason' => 'Fictional starting balance', 'request_key' => (string) Str::uuid()])->assertCreated();
+            }
+        }
+        $report = self::ROOT.'/reports/stock?category_id='.$category;
+        $this->getJson($report.'&stock_state=reorder')->assertOk()->assertHeader('Cache-Control', 'no-store, private')
+            ->assertJsonPath('summary', ['item_count' => 3, 'out_count' => 1, 'reorder_count' => 1, 'adequate_count' => 1])
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $fixtures['LOW'])->assertJsonPath('data.0.stock', 2);
+        $this->getJson($report.'&stock_state=out')->assertOk()->assertJsonPath('data.0.id', $fixtures['OUT']);
+        $this->getJson($report.'&stock_state=adequate')->assertOk()->assertJsonPath('data.0.id', $fixtures['ADEQUATE']);
+
+        $moves = self::ROOT."/items/{$fixtures['LOW']}/movements";
+        $extra = $this->postJson($moves, ['kind' => 'receipt', 'quantity' => 5,
+            'reason' => 'Fictional special shipment', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+        $reverse = $this->postJson($moves, ['kind' => 'reversal', 'reversal_of_id' => $extra,
+            'reason' => 'Fictional correction note', 'request_key' => (string) Str::uuid()])->assertCreated()->json('data.id');
+        $this->getJson($moves.'?q=special%20shipment&per_page=1')->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('stock', 2)->assertJsonPath('data.0.id', $extra)->assertJsonPath('data.0.reversed_by_id', $reverse);
+        $this->patchJson(self::ROOT.'/categories/'.$category, ['expected_version' => 1, 'is_active' => false])->assertOk();
+        $this->postJson(self::ROOT.'/items', ['code' => 'NOT-ACTIVE', 'name' => 'Fictional item', 'unit' => 'Piece', 'category_id' => $category])
+            ->assertUnprocessable()->assertJsonValidationErrors('category_id');
+        $this->getJson($report)->assertOk()->assertJsonPath('meta.total', 3);
+
+        $foreign = School::query()->create(['name' => 'Fictional other audit school', 'code' => 'INV-REMOTE']);
+        $this->sign($this->actor($foreign, 'category-outsider', [InventoryAccess::VIEW, InventoryAccess::MANAGE]));
+        $this->getJson($report)->assertNotFound();
+        $this->postJson(self::ROOT.'/items', ['code' => 'FOREIGN-CAT', 'name' => 'Fictional unauthorized item', 'unit' => 'Piece', 'category_id' => $category])
+            ->assertNotFound();
+        try {
+            DB::transaction(fn () => StudentData::insert(InventoryAccess::ITEMS, $foreign->id,
+                ['code' => 'FOREIGN-DB', 'name' => 'Fictional invalid row', 'unit' => 'Piece', 'category_id' => $category]));
+            $this->fail('The composite category foreign key must reject cross-school assignment.');
+        } catch (QueryException) {
+            $this->assertDatabaseMissing(InventoryAccess::ITEMS, ['code' => 'FOREIGN-DB']);
+        }
+    }
+
+    public function test_damage_history_retains_asset_custody_and_requires_current_authorization(): void
+    {
+        $this->sign($this->operator);
+        $staff = StudentData::insert('staff', $this->school->id, ['name' => 'Fictional current holder', 'employee_no' => 'FIC-DMG']);
+        $asset = $this->postJson(self::ROOT.'/assets', ['code' => 'TEST-DMG', 'name' => 'Fictional laptop'])->assertCreated()->json('data.id');
+        $path = self::ROOT."/assets/{$asset}";
+        $this->postJson($path.'/actions', ['action' => 'assign', 'reason' => 'Fictional custody handover', 'staff_id' => $staff,
+            'expected_version' => 1, 'request_key' => (string) Str::uuid()])->assertCreated();
+        $damage = ['action' => 'damage', 'reason' => 'Fictional observed cracked hinge', 'expected_version' => 2, 'request_key' => (string) Str::uuid()];
+        $event = $this->postJson($path.'/actions', $damage)->assertCreated()->assertJsonPath('data.from_status', 'assigned')
+            ->assertJsonPath('data.to_status', 'assigned')->assertJsonPath('data.from_staff_id', $staff)
+            ->assertJsonPath('data.to_staff_id', $staff)->json('data.id');
+        $this->postJson($path.'/actions', $damage)->assertOk()->assertJsonPath('data.id', $event);
+        $this->postJson($path.'/actions', array_replace($damage, ['reason' => ' ', 'request_key' => (string) Str::uuid()]))
+            ->assertUnprocessable()->assertJsonValidationErrors('reason');
+        $this->getJson($path.'/history?q=cracked%20hinge')->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $event)->assertJsonPath('data.0.to_staff_name', 'Fictional current holder');
+        $this->getJson(self::ROOT.'/assets?status=assigned')->assertOk()->assertJsonPath('data.0.staff_id', $staff);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'inventory.asset.damage', 'subject_id' => $asset]);
+        $this->sign($this->actor($this->school, 'damage-viewer', [InventoryAccess::VIEW]));
+        $this->postJson($path.'/actions', $damage)->assertForbidden();
+        $this->getJson($path.'/history')->assertOk()->assertJsonPath('meta.total', 3);
+    }
+
     private function actor(School $school, string $key, array $capabilities): User
     {
         $role = $school->roles()->create(['name' => $key, 'slug' => $key]);

@@ -1096,7 +1096,7 @@
     "/api/v1/fee-invoices/generate": {
       "post": {
         "summary": "Preview a monthly fee run or issue an exact approved preview",
-        "description": "Required grants: fees.view, fees.generate. Records are school-scoped; financial history is not public.",
+        "description": "Required grants: fees.view, fees.generate. Records are school-scoped; financial history is not public. Optional allocation-based billing needs transport.view and transport.reconcile and an explicitly selected transport fee head per batch.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3410,6 +3410,10 @@
               "null"
             ],
             "pattern": "^[0-9a-f]{64}$"
+          },
+          "transport_fee_head_id": {
+            "$ref": "#/components/schemas/Id",
+            "description": "Opt in for this batch. Replace this fee head with one line per charged enrollment using effective allocations at cutoff. No proration or changes to existing invoices."
           }
         }
       },
@@ -3503,6 +3507,31 @@
               "string",
               "null"
             ]
+          },
+          "transport": {
+            "type": "object",
+            "required": [
+              "fee_head_id",
+              "fee_head",
+              "charged_invoice_count",
+              "total_paisa"
+            ],
+            "properties": {
+              "fee_head_id": {
+                "$ref": "#/components/schemas/Id"
+              },
+              "fee_head": {
+                "type": "string"
+              },
+              "charged_invoice_count": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_paisa": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
           }
         }
       }

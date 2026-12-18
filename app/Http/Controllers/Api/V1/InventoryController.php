@@ -26,6 +26,11 @@ final class InventoryController
         return response()->json(['data' => $this->catalog->save($r->user(), $resource, $id, $r->all())]);
     }
 
+    public function stockReport(Request $r): JsonResponse
+    {
+        return response()->json($this->catalog->stockReport($r->user(), $r->query()));
+    }
+
     public function staffOptions(Request $r): JsonResponse
     {
         return response()->json($this->catalog->staffOptions($r->user(), $r->query()));

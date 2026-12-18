@@ -18,14 +18,18 @@ staff-facing, not a vehicle-tracking or parent messaging service.
    and the time window are start inclusive/end exclusive. A run applies to every date in
    its interval; this phase does not infer weekdays, service holidays or substitutions.
    Windows may touch but cannot overlap for the same vehicle or driver. Expiry checks
-   cover the last service day. The run snapshots seat capacity.
+   cover the last service day. The run snapshots seat capacity. If a linked driver is later
+   deactivated in HR, the run remains visible with an availability warning and new allocations
+   are blocked until staff arrange replacement service. No ride or historical billing is rewritten.
 4. Find an active enrollment on the first service day. Allocate a student to a run, pickup
    stop and later drop-off stop on the same route. The service must fit a continuous
    dated placement and the run range. Same-direction overlap is rejected across runs
    and year boundaries for a student. The peak number of overlapping dated bookings
    cannot exceed capacity. Names, money and custody evidence do not go into audit metadata.
 5. End an allocation or run with its current version and a reason. End affected
-   allocations first if shortening a run. Do not delete historical rides. Enrollment
+   still-effective allocations first if shortening a run. A run cancelled before departure
+   consumes no service days and does not prevent asset or staff retirement. Do not delete
+   historical rides. Enrollment
    withdrawal or graduation removes the pupil from the effective roster at the enrollment
    end date; a class transfer within the same enrollment does not create a second transport
    allocation. Select the date in the allocations panel to see the effective roster.
@@ -42,9 +46,12 @@ charges, missing invoices, missing lines, duplicate lines and amount differences
 This control is read-only. It never auto-adds invoice lines, collects a payment, fabricates
 a source link, applies a refund or modifies a historical ledger. General concessions and
 late adjustments remain in the fee ledger and do not count as transport line amounts.
-Decide billable directions, rates, proration and authorization with the school before
-enabling any future automatic charge bridge. A first-class automatic charge bridge and
-transport-provider integrations are not shipped with this phase.
+Monthly billing separately offers a human-confirmed, opt-in replacement for an
+explicitly selected active transport fee head. It requires fee generation and transport
+reconciliation authority. The preview sums the frozen amounts for eligible directions
+at cutoff into at most one transport line per invoice. Existing invoices are immutable.
+Confirm the school's billable directions, rates and cutoff before selecting the option.
+No automatic schedule, prorating, payment or transport-provider integration is enabled.
 
 Synthetic API tests: `php vendor/bin/phpunit --filter PhaseTenTransportTest` in an isolated
 test database. They cover scope/role gates, ordering, time and date conflicts, capacity,

@@ -3,6 +3,7 @@
 namespace App\Domain\Operations;
 
 use App\Domain\Access\AccessAdministration;
+use App\Domain\Fees\FeeBillingData;
 use App\Domain\Payroll\PayrollLedger;
 use App\Domain\Students\StudentData as Data;
 use App\Models\School;
@@ -17,10 +18,14 @@ final class OperatingExpenses
 
     private const ENTRIES = 'ops_expense_entries';
 
+    private const VENDORS = 'inventory_vendors';
+
+    private const METHODS = ['cash', 'bank_transfer', 'cheque', 'card'];
+
     private const CATEGORY_FIELDS = ['id', 'code', 'name', 'version', 'is_active'];
 
     private const ENTRY_FIELDS = ['id', 'category_id', 'category_name', 'original_id', 'kind', 'effective_on', 'amount_paisa',
-        'description', 'reference', 'status', 'review_reason', 'created_by', 'reviewed_by', 'reviewed_at'];
+        'description', 'reference', 'payment_method', 'vendor_id', 'vendor_code', 'vendor_name', 'status', 'review_reason', 'created_by', 'reviewed_by', 'reviewed_at'];
 
     public function __construct(private readonly AccessAdministration $writes) {}
 
@@ -34,6 +39,17 @@ final class OperatingExpenses
         }
 
         return Data::page($q, $f, fn ($rows) => array_map(self::category(...), $rows));
+    }
+
+    public function vendors(User $actor, array $input): array
+    {
+        OperationsAccess::require($actor, OperationsAccess::EXPENSES, OperationsAccess::RECORD);
+        $f = Data::validate($input, OperationsAccess::filters() + ['q' => ['sometimes', 'string', 'min:2', 'max:120']]);
+        $q = Data::scoped(self::VENDORS, (int) $actor->school_id)->where('is_active', true)
+            ->select(['id', 'code', 'name'])->orderBy('name')->orderBy('id');
+        Data::search($q, ['code', 'name'], $f['q'] ?? null);
+
+        return Data::page($q, $f, fn ($rows) => array_map(fn ($row) => Data::fields($row, ['id', 'code', 'name']), $rows));
     }
 
     public function saveCategory(User $actor, ?int $id, array $input): array
@@ -65,7 +81,8 @@ final class OperatingExpenses
     {
         OperationsAccess::require($actor, OperationsAccess::EXPENSES);
         $f = Data::validate($input, OperationsAccess::filters() + ['month' => self::month(false),
-            'status' => ['sometimes', 'in:pending,posted,rejected'], 'category_id' => ['sometimes', ...Data::id()]]);
+            'status' => ['sometimes', 'in:pending,posted,rejected'], 'category_id' => ['sometimes', ...Data::id()],
+            'payment_method' => ['sometimes', 'in:legacy_unknown,'.implode(',', self::METHODS)]]);
         $q = self::query((int) $actor->school_id)->select(self::ENTRIES.'.*', self::CATEGORIES.'.name as category_name')
             ->orderByDesc(self::ENTRIES.'.effective_on')->orderByDesc(self::ENTRIES.'.id');
         if (isset($f['month'])) {
@@ -77,6 +94,11 @@ final class OperatingExpenses
             }
         }
 
+        if (isset($f['payment_method'])) {
+            $f['payment_method'] === 'legacy_unknown' ? $q->whereNull(self::ENTRIES.'.payment_method')
+                : $q->where(self::ENTRIES.'.payment_method', $f['payment_method']);
+        }
+
         return Data::page($q, $f, fn ($rows) => array_map(self::entry(...), $rows));
     }
 
@@ -85,7 +107,11 @@ final class OperatingExpenses
         OperationsAccess::require($actor, OperationsAccess::EXPENSES, OperationsAccess::RECORD);
         $rules = ['effective_on' => Data::date(), 'description' => ['required', 'string', 'max:240'],
             'reference' => ['required', 'string', 'regex:/\A[A-Za-z0-9][A-Za-z0-9._\/-]{0,71}\z/D'], 'client_key' => ['required', 'uuid']];
-        $d = Data::validate($input, $rules + ($original === null ? ['category_id' => Data::id(), 'amount_paisa' => ['required']] : []));
+        $d = Data::validate($input, $rules + ($original === null ? [
+            'category_id' => Data::id(), 'amount_paisa' => ['required'],
+            'payment_method' => ['sometimes', 'required', 'in:'.implode(',', self::METHODS)],
+            'vendor_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
+        ] : []));
         $d['reference'] = strtoupper($d['reference']);
         $d['client_key'] = strtolower($d['client_key']);
         if ($original === null) {
@@ -103,6 +129,10 @@ final class OperatingExpenses
 
                 return ['row' => self::fetch($school->id, $existing->id), 'created' => false];
             }
+            if ($original === null) {
+                Data::require(isset($d['payment_method']), 'payment_method', 'Choose the actual method used for this operating expense.');
+                FeeBillingData::requirePKR($school);
+            }
             Data::require($d['effective_on'] <= Data::today($school), 'effective_on', 'Enter the actual date, no later than today.');
             self::requireReference($school->id, $d['reference']);
             if ($original !== null) {
@@ -110,11 +140,16 @@ final class OperatingExpenses
                 abort_unless($source->kind === 'expense' && $source->status === 'posted', 409, 'Only an original posted operating expense can be reversed.');
                 Data::require($d['effective_on'] >= $source->effective_on, 'effective_on', 'A reversal cannot predate its original expense.');
                 abort_if(Data::scoped(self::ENTRIES, $school->id)->where('reversal_claim', $original)->exists(), 409, 'A pending or posted reversal already exists.');
-                $values = ['category_id' => $source->category_id, 'amount_paisa' => $source->amount_paisa];
+                $values = ['category_id' => $source->category_id, 'amount_paisa' => $source->amount_paisa,
+                    'payment_method' => $source->payment_method, 'vendor_id' => $source->vendor_id,
+                    'vendor_code' => $source->vendor_code, 'vendor_name' => $source->vendor_name];
             } else {
                 $category = Data::find(self::CATEGORIES, $school->id, $d['category_id']);
                 abort_unless($category->is_active, 409, 'Choose an active expense category.');
-                $values = ['category_id' => $d['category_id'], 'amount_paisa' => $d['amount_paisa']];
+                $vendor = isset($d['vendor_id']) ? Data::find(self::VENDORS, $school->id, $d['vendor_id']) : null;
+                abort_if($vendor !== null && ! $vendor->is_active, 409, 'Choose an active vendor or leave the optional vendor blank.');
+                $values = ['category_id' => $d['category_id'], 'amount_paisa' => $d['amount_paisa'],
+                    'vendor_code' => $vendor?->code, 'vendor_name' => $vendor?->name];
             }
             $id = Data::insert(self::ENTRIES, $school->id, $values + $d + [
                 'kind' => $original === null ? 'expense' : 'reversal', 'original_id' => $original, 'reversal_claim' => $original,
@@ -162,20 +197,27 @@ final class OperatingExpenses
         $f = Data::validate($input, ['month' => self::month(true)]);
         $q = self::query((int) $actor->school_id)->where(self::ENTRIES.'.status', 'posted');
         self::period($q, $f['month']);
-        $rows = $q->groupBy(self::CATEGORIES.'.id', self::CATEGORIES.'.name')
+        $segments = $q->groupBy(self::CATEGORIES.'.id', self::CATEGORIES.'.name', self::ENTRIES.'.payment_method')
             ->orderBy(self::CATEGORIES.'.name')->orderBy(self::CATEGORIES.'.id')
-            ->select(self::CATEGORIES.'.id as category_id', self::CATEGORIES.'.name as category_name')
+            ->select(self::CATEGORIES.'.id as category_id', self::CATEGORIES.'.name as category_name', self::ENTRIES.'.payment_method')
             ->selectRaw("SUM(CASE WHEN ops_expense_entries.kind = 'expense' THEN ops_expense_entries.amount_paisa ELSE 0 END) AS expenses_paisa")
             ->selectRaw("SUM(CASE WHEN ops_expense_entries.kind = 'reversal' THEN ops_expense_entries.amount_paisa ELSE 0 END) AS reversals_paisa")
             ->get()->map(fn ($row) => [
-                'category_id' => (int) $row->category_id, 'category_name' => $row->category_name,
+                'category_id' => (int) $row->category_id, 'category_name' => $row->category_name, 'payment_method' => $row->payment_method,
                 'expenses_paisa' => (int) $row->expenses_paisa, 'reversals_paisa' => (int) $row->reversals_paisa,
                 'net_paisa' => (int) $row->expenses_paisa - (int) $row->reversals_paisa,
             ]);
 
+        $totals = fn ($rows): array => ['expenses_paisa' => $rows->sum('expenses_paisa'),
+            'reversals_paisa' => $rows->sum('reversals_paisa'), 'net_paisa' => $rows->sum('net_paisa')];
+        $categories = $segments->groupBy('category_id')->map(fn ($rows): array => [
+            'category_id' => $rows->first()['category_id'], 'category_name' => $rows->first()['category_name'],
+        ] + $totals($rows))->values()->all();
+        $methods = $segments->groupBy(fn (array $row) => $row['payment_method'] ?? 'legacy_unknown')
+            ->sortKeys()->map(fn ($rows): array => ['payment_method' => $rows->first()['payment_method']] + $totals($rows))->values()->all();
+
         return ['month' => $f['month'], 'currency' => 'PKR', 'scope' => 'non_payroll_operating_expenses',
-            'expenses_paisa' => $rows->sum('expenses_paisa'), 'reversals_paisa' => $rows->sum('reversals_paisa'),
-            'net_paisa' => $rows->sum('net_paisa'), 'categories' => $rows->all()];
+            'categories' => $categories, 'payment_methods' => $methods] + $totals($segments);
     }
 
     public static function externalReferenceUsed(int $school, string $ref): bool

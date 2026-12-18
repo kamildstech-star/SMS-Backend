@@ -16,6 +16,11 @@ final class SchoolOperationsController
         return response()->json($this->expenses->categories($request->user(), $request->query()));
     }
 
+    public function expenseVendors(Request $request): JsonResponse
+    {
+        return response()->json($this->expenses->vendors($request->user(), $request->query()));
+    }
+
     public function createCategory(Request $request): JsonResponse
     {
         return $this->data($this->expenses->saveCategory($request->user(), null, $request->all()), 201);

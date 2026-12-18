@@ -96,8 +96,18 @@ final class PhaseTenTransportTest extends TestCase
         [$route, $first, $last] = $this->route('M');
         [$vehicle, $driver] = $this->resources('M');
         $run = $this->make(self::TR.'/runs', $this->spec($route, $vehicle, $driver));
-        $this->make(self::TR.'/allocations', $this->seat($run, $enrollment, $first, $last));
+        $seat = $this->make(self::TR.'/allocations', $this->seat($run, $enrollment, $first, $last));
         $this->travelTo(now()->setDate(2028, 8, 12)->setTime(11, 0));
+        $target = $this->make(self::API.'/academics/sections', ['year_id' => $year, 'year_class_id' => $class, 'code' => 'B', 'name' => 'Fictional transferred section']);
+        $past = DB::table('enrollment_placements')->where('enrollment_id', $enrollment)->value('id');
+        $this->postJson(self::API."/students/{$student}/transfers", [
+            'enrollment_id' => $enrollment, 'from_placement_id' => $past, 'year_class_id' => $class, 'section_id' => $target,
+            'starts_on' => '2028-08-10', 'reason' => 'Fictional one-enrollment section transfer',
+        ])->assertOk();
+        foreach (['2028-08-09', '2028-08-10'] as $serviceDay) {
+            $this->getJson(self::TR.'/allocations?on='.$serviceDay)->assertOk()->assertJsonPath('data.0.id', $seat)->assertJsonCount(1, 'data');
+        }
+        $this->assertDatabaseHas('enrollment_placements', ['id' => $past, 'ends_on' => '2028-08-10']);
         $transportHead = $this->make(self::API.'/fee-heads', ['code' => 'FICT-TRANSPORT', 'name' => 'Fictional transport']);
         $tuition = $this->make(self::API.'/fee-heads', ['code' => 'FICT-TUITION', 'name' => 'Fictional tuition']);
         $this->make(self::API.'/fee-structures', ['year_id' => $year, 'year_class_id' => $class, 'name' => 'Fictional plan',
@@ -109,14 +119,80 @@ final class PhaseTenTransportTest extends TestCase
         $issued = $this->postJson($url, $p + ['mode' => 'issue', 'preview_token' => $token])->assertCreated()->json('data');
         $this->postJson($url, $p + ['mode' => 'issue'])->assertOk()->assertJsonPath('data.replayed', true);
         $period = $issued['period_id'];
-        $before = DB::table('fee_invoice_items')->orderBy('id')->get()->toJson();
+        $sourceTables = ['fee_periods', 'fee_invoices', 'fee_invoice_items', 'fee_payments', 'fee_payment_allocations'];
+        $snapshot = fn () => array_map(fn ($table) => DB::table($table)->orderBy('id')->get()->toJson(), $sourceTables);
+        $before = $snapshot();
         $path = self::TR."/reconciliation?period_id={$period}&fee_head_id={$transportHead}";
         $this->getJson($path)->assertOk()->assertJsonPath('data.0.student_id', $student)
             ->assertJsonPath('data.0.status', 'matched')->assertJsonPath('data.0.expected_paisa', 75050)
+            ->assertJsonPath('data.0.billed_paisa', 75050)->assertJsonPath('summary.billed_paisa', 150100)
             ->assertJsonPath('data.1.status', 'charge_without_allocation')->assertJsonPath('summary.difference_paisa', 75050);
         $this->getJson($path.'&q=Walker')->assertOk()->assertJsonPath('summary.compared', 1);
-        $this->assertSame($before, DB::table('fee_invoice_items')->orderBy('id')->get()->toJson());
+        $this->assertSame($before, $snapshot());
         $this->assertDatabaseCount('fee_payments', 0);
+    }
+
+    public function test_cancelling_future_run_releases_catalog_resources_without_erasing_history(): void
+    {
+        [$route] = $this->route('Cancel');
+        [$vehicle, $driver] = $this->resources('Cancel');
+        $spec = array_replace($this->spec($route, $vehicle, $driver), ['starts_on' => '2028-08-10']);
+        $id = $this->make(self::TR.'/runs', $spec);
+        $this->patchJson(self::TR.'/vehicles/'.$vehicle, ['registration_no' => 'TR-CANCEL', 'name' => 'Fictional vehicle Cancel',
+            'seats' => 1, 'safety_valid_until' => '2028-08-31', 'is_active' => false])->assertConflict();
+        $this->postJson(self::TR."/runs/{$id}/end", [
+            'ends_on' => '2028-08-10', 'expected_version' => 1, 'reason' => 'Fictional never started',
+        ])->assertOk()->assertJsonPath('data.version', 2);
+        $this->getJson(self::TR.'/runs?on=2028-08-10')->assertOk()->assertJsonCount(0, 'data');
+        $this->patchJson(self::TR.'/vehicles/'.$vehicle, ['registration_no' => 'TR-CANCEL', 'name' => 'Fictional vehicle Cancel',
+            'seats' => 1, 'safety_valid_until' => '2028-08-02', 'is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
+        $this->patchJson(self::TR.'/drivers/'.$driver, ['code' => 'TR-CANCEL', 'name' => 'Fictional driver Cancel',
+            'staff_id' => null, 'license_valid_until' => '2028-08-02', 'is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
+        $this->patchJson(self::TR.'/routes/'.$route, ['code' => 'CANCEL', 'name' => 'Fictional route Cancel',
+            'direction' => 'inbound', 'is_active' => false])->assertOk()->assertJsonPath('data.is_active', false);
+        $this->getJson(self::TR.'/runs')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->assertDatabaseHas('transport_route_runs', ['id' => $id, 'starts_on' => '2028-08-10', 'ends_on' => '2028-08-10']);
+    }
+
+    public function test_withdrawal_stops_service_and_allows_retiring_the_run_without_rewriting_prior_rosters(): void
+    {
+        [$year, $class, $section] = $this->academic();
+        [$student, $enrollment] = $this->enroll('Fictional withdrawn rider', $year, $class, $section);
+        [$route, $first, $last] = $this->route('Exit');
+        [$vehicle, $driver] = $this->resources('Exit');
+        $run = $this->make(self::TR.'/runs', $this->spec($route, $vehicle, $driver));
+        $id = $this->make(self::TR.'/allocations', $this->seat($run, $enrollment, $first, $last));
+        $this->travelTo(now()->setDate(2028, 8, 12)->setTime(11, 0));
+        $plac = DB::table('enrollment_placements')->where('enrollment_id', $enrollment)->value('id');
+        $this->postJson(self::API."/students/{$student}/withdraw", [
+            'enrollment_id' => $enrollment, 'from_placement_id' => $plac, 'starts_on' => '2028-08-12', 'reason' => 'Fictional pupil withdrawal',
+        ])->assertOk();
+        $this->getJson(self::TR.'/allocations?on=2028-08-11')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->getJson(self::TR.'/allocations?on=2028-08-12')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson(self::TR."/runs/{$run}/end", [
+            'ends_on' => '2028-08-12', 'expected_version' => 1, 'reason' => 'Fictional run no longer has riders',
+        ])->assertOk()->assertJsonPath('data.ends_on', '2028-08-12');
+        $this->getJson(self::TR.'/allocations?on=2028-08-11')->assertOk()->assertJsonPath('data.0.id', $id);
+        $this->assertDatabaseHas('student_transport_assignments', ['id' => $id, 'ends_on' => '2028-09-01', 'version' => 1]);
+        $this->assertDatabaseCount('fee_invoices', 0);
+    }
+
+    public function test_new_bookings_recheck_linked_driver_after_staff_deactivation(): void
+    {
+        [$year, $class, $section] = $this->academic();
+        [, $enrollment] = $this->enroll('Fictional driver recheck pupil', $year, $class, $section);
+        [$route, $first, $last] = $this->route('Driver');
+        [$vehicle, $driver] = $this->resources('Driver');
+        $staff = $this->make(self::API.'/hr/staff', ['name' => 'Fictional school driver', 'employee_no' => 'TR-STAFF',
+            'is_teaching_eligible' => false]);
+        $this->patchJson(self::TR.'/drivers/'.$driver, ['code' => 'TR-DRIVER', 'name' => 'Fictional driver Driver',
+            'staff_id' => $staff, 'license_valid_until' => '2028-08-31', 'is_active' => true])->assertOk();
+        $run = $this->make(self::TR.'/runs', $this->spec($route, $vehicle, $driver));
+        $this->patchJson(self::API.'/hr/staff/'.$staff, ['is_active' => false])->assertOk();
+        $this->getJson(self::TR.'/runs?on=2028-08-01')->assertOk()->assertJsonPath('data.0.driver_staff_inactive', true);
+        $this->postJson(self::TR.'/allocations', $this->seat($run, $enrollment, $first, $last))
+            ->assertUnprocessable()->assertJsonValidationErrors('run_id');
+        $this->assertDatabaseCount('student_transport_assignments', 0);
     }
 
     private function academic(): array
